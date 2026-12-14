@@ -2,6 +2,10 @@
 
 ScrcpyX mirrors and controls a remote Android device through a ScrcpyX manager.
 
+## Download
+
+Download the Android APK and its checksum from [GitHub Releases](https://github.com/wiegmanmcgeary-bit/scrcpyx-droid/releases). See [Publishing Android releases](docs/releases.md) for CI and signing details.
+
 ## Connect
 
 1. Enter the manager address and port.
