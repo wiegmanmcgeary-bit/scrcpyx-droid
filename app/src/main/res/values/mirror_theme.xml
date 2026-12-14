@@ -1,0 +1,11 @@
+<resources>
+    <style name="MirrorTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#A6EFDC</item>
+        <item name="android:colorBackground">#10151C</item>
+        <item name="android:windowBackground">#10151C</item>
+        <item name="android:statusBarColor">#10151C</item>
+        <item name="android:navigationBarColor">#10151C</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

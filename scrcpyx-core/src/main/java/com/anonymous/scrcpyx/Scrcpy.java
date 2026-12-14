@@ -20,6 +20,10 @@ import com.anonymous.scrcpyx.stats.SimpleDelayEstimator;
 import com.genymobile.scrcpy.Options;
 import com.genymobile.scrcpy.control.ControlMessage;
 import com.genymobile.scrcpy.device.Position;
+import io.grpc.ManagedChannel;
+import io.grpc.Status;
+import io.grpc.StatusException;
+import scrcpyx.mgr.v1.ScrcpyxMgrServiceGrpc;
 import scrcpyx.mgr.v1.StartScrcpyServerRequest;
 import scrcpyx.mgr.v1.StartScrcpyServerResponse;
 
@@ -27,6 +31,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
@@ -42,7 +47,7 @@ public class Scrcpy extends Service {
 
     private static final int WORKER_CNT = 4;
 
-    private Options options;
+    private volatile Options options;
     private ServiceCallbacks serviceCallbacks;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -54,7 +59,8 @@ public class Scrcpy extends Service {
     private final AtomicReference<ExecutorService> workersRef = new AtomicReference<>(null);
     private final VideoDecoder videoDecoder = new VideoDecoder();
     private final AtomicInteger decoderSignal = new AtomicInteger(0);
-    private Surface surface;
+    private volatile Surface surface;
+    private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
     // width, height
     private final int[] videoHeader = new int[2];
     // currently used for signal video size change
@@ -98,16 +104,19 @@ public class Scrcpy extends Service {
 
 
     public void start(String serverAdr, String did, String app, List<String> args, ServiceCallbacks callbacks) {
-        String[] serverInfo = serverAdr.split(":");
-        String serverHost = serverInfo[0];
-        int serverPort = serverInfo.length == 2 ? Integer.parseInt(serverInfo[1]) : 443;
+        URI address = URI.create("tcp://" + serverAdr);
+        String serverHost = address.getHost();
+        int serverPort = address.getPort() < 0 ? 443 : address.getPort();
         options = Options.parse(args.toArray(new String[0]));
         serviceCallbacks = callbacks;
+        connected.set(false);
+        event.clear();
 
         ExecutorService workers = Executors.newFixedThreadPool(WORKER_CNT);
         ExecutorService oldWorkers = workersRef.getAndSet(workers);
         if (oldWorkers != null) {
             oldWorkers.shutdownNow();
+            closeSockets();
         }
 
         Log.e("ScrcpyxView", String.format("Starting Scrcpyx Server at %s %s %s %s", serverAdr, did, app, args));
@@ -115,12 +124,23 @@ public class Scrcpy extends Service {
             // video, audio, control
             SimpleChannel[] chs = {null, null, null};
             // scrcpy client args + scrcpy server args, currently only server args
+            boolean startingDevice = false;
+            boolean managerUnavailable = false;
             try {
-                MgrClient.setServer(serverAdr);
-                StartScrcpyServerResponse rsp = MgrClient.getClient().startScrcpyServer(StartScrcpyServerRequest.newBuilder()
-                        .setDid(did)
-                        .addAllArgs(args)
-                        .build());
+                ManagedChannel manager = MgrClient.connect(serverAdr);
+                StartScrcpyServerResponse rsp;
+                try {
+                    rsp = ScrcpyxMgrServiceGrpc.newBlockingV2Stub(manager)
+                            .withDeadlineAfter(6, TimeUnit.SECONDS)
+                            .startScrcpyServer(StartScrcpyServerRequest.newBuilder()
+                                    .setDid(did).addAllArgs(args).build());
+                } finally {
+                    manager.shutdownNow();
+                }
+                startingDevice = true;
+                if (callbacks != null) {
+                    callbacks.onStartingMirror();
+                }
                 // wait server startup
                 Thread.sleep(1000);
                 String[] s = {
@@ -136,10 +156,14 @@ public class Scrcpy extends Service {
                     SimpleChannel ch = new SimpleChannel();
                     ch.chName = s[i];
                     ch.chType = i;
+                    chs[i] = ch;
                     ch.socket = ProxyClient.connect(serverHost, serverPort, rsp.getSessionId());
+                    sockets.add(ch.socket);
+                    if (workersRef.get() != workers) {
+                        return;
+                    }
                     ch.in = new DataInputStream(ch.socket.getInputStream());
                     ch.out = new DataOutputStream(ch.socket.getOutputStream());
-                    chs[i] = ch;
                     if (firstCh == null) {
                         firstCh = ch;
                     }
@@ -153,14 +177,14 @@ public class Scrcpy extends Service {
                     Log.d("Scrcpy", "connected to : " + ascii);
                 }
 
-                // move this into video handling
-                running.set(true);
-                connected.set(true);
-                hasUpdate.set(true);
+                if (!markConnected(workers)) {
+                    return;
+                }
+                if (callbacks != null) {
+                    callbacks.onWaitingForVideo();
+                }
 
                 List<Callable<String>> tasks = createTasks(chs);
-                videoDecoder.start(decoderSignal);
-                audioDecoder.start();
                 delayEstimator = new SimpleDelayEstimator();
                 fpsCounter = new MovingFpsCounter();
 
@@ -170,7 +194,7 @@ public class Scrcpy extends Service {
                     // -S, --turn-screen-off
                     sendEvent(ControlMessage.createSetDisplayPower(false));
                     // --start-app
-                    if (app != null && !app.isBlank()) {
+                    if (app != null && !app.trim().isEmpty()) {
                         sendEvent(ControlMessage.createStartApp(app));
                     }
                 }
@@ -178,8 +202,9 @@ public class Scrcpy extends Service {
                 workers.invokeAny(tasks);
             } catch (Exception e) {
                 Log.e("Scrcpy", "error" + e.getMessage());
-                if (serviceCallbacks != null) {
-                    serviceCallbacks.errorDisconnect();
+                if (!startingDevice && e instanceof StatusException) {
+                    Status.Code code = ((StatusException) e).getStatus().getCode();
+                    managerUnavailable = code == Status.Code.UNAVAILABLE || code == Status.Code.DEADLINE_EXCEEDED;
                 }
             } finally {
                 for (SimpleChannel ch : chs) {
@@ -189,22 +214,64 @@ public class Scrcpy extends Service {
                     try {
                         ch.socket.close();
                     } catch (IOException ignored) {
+                    } finally {
+                        sockets.remove(ch.socket);
                     }
                 }
                 workers.shutdownNow();
-                workersRef.compareAndSet(workers, null);
+                if (workersRef.compareAndSet(workers, null)) {
+                    running.set(false);
+                    connected.set(false);
+                    if (callbacks != null) {
+                        callbacks.onConnectionEnded(managerUnavailable);
+                    }
+                }
             }
         });
     }
 
-    public void stop() {
+    private synchronized boolean markConnected(ExecutorService workers) {
+        if (workersRef.get() != workers) {
+            return false;
+        }
+        videoDecoder.start(decoderSignal);
+        audioDecoder.start();
+        running.set(true);
+        connected.set(true);
+        hasUpdate.set(true);
+        return true;
+    }
+
+    public synchronized void stop() {
         ExecutorService es = workersRef.getAndSet(null);
         if (es != null) {
             es.shutdownNow();
         }
-        videoDecoder.stop();
-        audioDecoder.stop();
         running.set(false);
+        connected.set(false);
+        event.clear();
+        closeSockets();
+        videoDecoder.stop();
+        try {
+            audioDecoder.stop();
+        } catch (IllegalStateException error) {
+            Log.w("Scrcpy", "Audio decoder closed during shutdown", error);
+        }
+    }
+
+    private void closeSockets() {
+        for (Socket socket : sockets) {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            } finally {
+                sockets.remove(socket);
+            }
+        }
+    }
+
+    private boolean canControl() {
+        return running.get() && options != null && options.getControl();
     }
 
     private List<Callable<String>> createTasks(SimpleChannel[] chs) {
@@ -217,6 +284,12 @@ public class Scrcpy extends Service {
                 try {
                     Log.d("Scrcpy", ch.chName + " started");
                     loop(ch.in, ch.out, ch.chType);
+                } catch (IOException error) {
+                    if (ch.chType != 0) {
+                        throw error;
+                    }
+                    // A broken video stream ends the session even if audio or control is still open.
+                    Log.d("Scrcpy", "Video stream closed", error);
                 } finally {
                     Log.d("Scrcpy", ch.chName + " stopped");
                 }
@@ -245,7 +318,7 @@ public class Scrcpy extends Service {
 
     public void sendTouchEvent(MotionEvent touch_event, int idx, int w, int h) {
         Log.e("ScrcpyxView", String.format("sendTouchEvent (%s,%s) [%sx%s]", touch_event.getX(), touch_event.getY(), w, h));
-        if (touch_event.getPointerCount() != 1) {
+        if (!canControl() || w <= 0 || h <= 0 || touch_event.getPointerCount() != 1) {
             return;
         }
         int ww = videoHeader[0];
@@ -263,19 +336,16 @@ public class Scrcpy extends Service {
     }
 
     public void sendEvent(ControlMessage msg) {
-        event.offer(ControlCodec.encode(msg));
+        if (canControl()) {
+            event.offer(ControlCodec.encode(msg));
+        }
     }
 
     public void sendKeyEvent(int keycode) {
-        if (running.get()) {
+        if (canControl()) {
             event.offer(ControlCodec.encode(ControlMessage.createInjectKeycode(
                     KeyEvent.ACTION_DOWN, keycode, 0, 0
             )));
-            try {
-                // remote this
-                Thread.sleep(100);
-            } catch (InterruptedException e) {
-            }
             event.offer(ControlCodec.encode(ControlMessage.createInjectKeycode(
                     KeyEvent.ACTION_UP, keycode, 0, 0
             )));
@@ -283,6 +353,9 @@ public class Scrcpy extends Service {
     }
 
     public void sendKeyEvent(KeyEvent evt) {
+        if (!canControl()) {
+            return;
+        }
         event.offer(ControlCodec.encode(ControlMessage.createInjectKeycode(
                 evt.getAction(), evt.getKeyCode(),
                 evt.getRepeatCount(), evt.getMetaState()
@@ -363,7 +436,7 @@ public class Scrcpy extends Service {
                 }
 
                 // handling rotation and update request
-                if (needRotate && serviceCallbacks != null) {
+                if (needRotate && serviceCallbacks != null && !serviceCallbacks.usesAdaptiveViewport()) {
                     needRotate = false;
 
                     // not sure whether this is safe, loadNewRotation always reset this?
@@ -378,7 +451,12 @@ public class Scrcpy extends Service {
                     while (surface == null || !surface.isValid()) {
                         Thread.sleep(100);
                     }
-                    videoDecoder.configure(surface, videoHeader[0], videoHeader[1], streamSettings.sps, streamSettings.pps);
+                    ServiceCallbacks callbacks = serviceCallbacks;
+                    if (callbacks != null) {
+                        callbacks.onStreamSizeChanged(videoHeader[0], videoHeader[1]);
+                    }
+                    videoDecoder.configure(surface, videoHeader[0], videoHeader[1], streamSettings.sps, streamSettings.pps,
+                            callbacks == null ? null : callbacks::onFirstFrameRendered);
                 }
             } else if (chType == 1) {
                 AudioPacket audioPacket = AudioPacket.parsePts(pts);
@@ -401,6 +479,22 @@ public class Scrcpy extends Service {
         void loadNewRotation();
 
         void errorDisconnect();
+
+        default void onStartingMirror() {}
+
+        default void onWaitingForVideo() {}
+
+        default void onStreamSizeChanged(int width, int height) {}
+
+        default void onFirstFrameRendered() {}
+
+        default void onConnectionEnded(boolean managerUnavailable) {
+            errorDisconnect();
+        }
+
+        default boolean usesAdaptiveViewport() {
+            return false;
+        }
     }
 
     private static class SimpleChannel extends Binder {

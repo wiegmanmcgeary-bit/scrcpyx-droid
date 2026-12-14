@@ -1,842 +1,900 @@
 package org.client.scrcpy;
 
-import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
-import android.content.pm.ActivityInfo;
-import android.content.res.AssetManager;
-import android.content.res.Configuration;
 import android.graphics.Color;
-import android.hardware.Sensor;
-import android.hardware.SensorEvent;
-import android.hardware.SensorEventListener;
-import android.hardware.SensorManager;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.text.SpannableString;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.DisplayMetrics;
 import android.util.Log;
-import android.view.*;
-import android.widget.*;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
+
 import com.anonymous.scrcpyx.Scrcpy;
 import com.anonymous.scrcpyx.ScrcpyxView;
 import com.anonymous.scrcpyx.mgr.MgrClient;
-import io.grpc.StatusException;
-import org.client.scrcpy.utils.PreUtils;
-import org.client.scrcpy.utils.Progress;
-import org.client.scrcpy.utils.ThreadUtils;
-import org.client.scrcpy.utils.Util;
-import org.json.JSONArray;
-import org.json.JSONException;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.IntFunction;
+import java.util.function.IntConsumer;
+
+import io.grpc.ManagedChannel;
 import scrcpyx.mgr.v1.AppInfo;
+import scrcpyx.mgr.v1.DeviceInfo;
 import scrcpyx.mgr.v1.ListAppsRequest;
 import scrcpyx.mgr.v1.ListDevicesRequest;
+import scrcpyx.mgr.v1.ScrcpyxMgrServiceGrpc;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.function.Supplier;
-import java.util.stream.Stream;
+public class MainActivity extends Activity {
+    public static final String START_REMOTE = "start_remote_headless";
 
+    private static final int TEXT_ENTRY = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+    private static final long CONNECT_TIMEOUT_MS = 20_000;
 
-public class MainActivity extends Activity implements Scrcpy.ServiceCallbacks, SensorEventListener {
+    private enum Page { DEVICES, SETUP, SESSION }
+    private enum Discovery { LOADING, READY, UNAVAILABLE, SETUP_REQUIRED }
 
-    // 是否直接连接远程
-    public final static String START_REMOTE = "start_remote_headless";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService lookups = Executors.newCachedThreadPool();
+    private final Map<String, DeviceInfo> devices = new LinkedHashMap<>();
+    private MirrorUi ui;
+    private MirrorPreferences preferences;
+    private String manager;
+    private Page page;
+    private Discovery discovery = Discovery.LOADING;
+    private LinearLayout deviceResults;
+    private int discoveryRequest;
+    private boolean headless;
+    private boolean advancedExpanded;
+    private MirrorProfile profile;
 
-    private boolean headlessMode = false;  // 是否为无头模式，不显示操作选项等
-    private int screenWidth;
-    private int screenHeight;
-    private boolean landscape = false;
-    private boolean first_time = true;
-    private boolean result_of_Rotation = false;
-    private final boolean serviceBound = true;
-    // 如果 pause 切换到后台，断开后，自动重连
-    // 该状态禁止保存恢复
-    private boolean resumeScrcpy = false;
-    SensorManager sensorManager;
-    private SendCommands sendCommands;
-    private int videoBitrate;
-    private int delayControl;
-    private Context context;
-    private String serverAdr = null;
-    private String scrcpyxAddr = null;
-    private ScrcpyxView surfaceView;
-    private long timestamp = 0;
+    private Scrcpy session;
+    private ScrcpyxView mirror;
+    private FrameLayout viewport;
+    private View sessionOverlay;
+    private LinearLayout sessionMessage;
+    private LinearLayout remoteNavigation;
+    private TextView sessionSubtitle;
+    private Button sessionExit;
+    private Runnable connectionTimeout;
+    private boolean live;
+    private int streamWidth;
+    private int streamHeight;
 
-    // private byte[] fileBase64;
-    private LinearLayout linearLayout;
-
-    private int errorCount = 0;  // 连接失败错误的计数，错误超过一定次数重启服务
-
-
-    // userDisconnect ：是否为用户手动断开连接
-    private void showMainView(boolean userDisconnect) {
-        if (surfaceView != null) {
-            if (userDisconnect) {
-                surfaceView.stop();
-            }
-            surfaceView = null;
-        }
-        scrcpy_main();
-    }
-
-    @SuppressLint("SourceLockedOrientationActivity")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        this.context = this;
-        if (savedInstanceState != null) {
-            first_time = savedInstanceState.getBoolean("first_time");
-            landscape = savedInstanceState.getBoolean("landscape");
-            headlessMode = savedInstanceState.getBoolean("headlessMode");
-            resumeScrcpy = savedInstanceState.getBoolean("resumeScrcpy");
-            screenHeight = savedInstanceState.getInt("screenHeight");
-            screenWidth = savedInstanceState.getInt("screenWidth");
-        }
-        // 读取屏幕是横屏、还是竖屏
-        landscape = getApplication().getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT;
-        if (first_time) {
-            scrcpy_main();
+        ui = new MirrorUi(this);
+        preferences = new MirrorPreferences(this);
+        manager = MirrorProfile.managerAddress(preferences.manager());
+        headless = getIntent().getBooleanExtra(START_REMOTE, false);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
         } else {
-            Log.e("Scrcpy: ", "from onCreate");
-            start_screen_copy_magic();
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
-        sensorManager = (SensorManager) this.getSystemService(SENSOR_SERVICE);
-        Sensor proximity;
-        proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
-        sensorManager.registerListener(this, proximity, SensorManager.SENSOR_DELAY_NORMAL);
-
-        if (savedInstanceState != null) {
-            Log.i("Scrcpy", "outState: " + savedInstanceState.getBoolean("from_save_instance"));
-        }
-        // 从销毁状态恢复
-        if (savedInstanceState == null || !savedInstanceState.getBoolean("from_save_instance", false)) {
-            // 初次进入 app
-            if (getIntent() != null && getIntent().getExtras() != null) {
-                headlessMode = getIntent().getExtras().getBoolean(START_REMOTE, headlessMode);
-            }
-        }
-        if (headlessMode && first_time) {
-            getAttributes();
-            connectScrcpyServer(PreUtils.get(this, Constant.CONTROL_REMOTE_ADDR, ""));
-        }
-        if (headlessMode) {
-            View scrollView = findViewById(R.id.main_scroll_view);
-            if (scrollView != null) {
-                scrollView.setVisibility(View.INVISIBLE);
-            }
-        }
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        Log.i("Scrcpy", "enter onSaveInstanceState");
-        outState.putBoolean("from_save_instance", true);
-        outState.putBoolean("first_time", first_time);
-        outState.putBoolean("landscape", landscape);
-        outState.putBoolean("headlessMode", headlessMode);  // 第二次进入时，intent会被重置，需要保存状态
-        // 小窗模式、半屏模式切换避免恢复横竖屏，会导致黑屏（因为scrcpy恢复的resume只允许一次连接）
-        // outState.putBoolean("resumeScrcpy", resumeScrcpy);
-        outState.putInt("screenHeight", screenHeight);
-        outState.putInt("screenWidth", screenWidth);
-    }
-
-    @SuppressLint("SourceLockedOrientationActivity")
-    public void scrcpy_main() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            this.getWindow().setStatusBarColor(getColor(R.color.status_bar));
-        } else {
-            this.getWindow().setStatusBarColor(getResources().getColor(R.color.status_bar));
-        }
-        final View decorView = getWindow().getDecorView();
-        decorView.setSystemUiVisibility(View.VISIBLE);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        landscape = false;  // 将模式重新置为 竖屏，模式不正确将导致连接黑屏
-        setContentView(R.layout.activity_main);
-        final Button startButton = findViewById(R.id.button_start);
-        // final Button floatButton = findViewById(R.id.button_start_float);
-
-        sendCommands = new SendCommands();
-
-        startButton.setOnClickListener(v -> {
-            // local_ip = wifiIpAddress();
-            getAttributes();
-            connectScrcpyServer(serverAdr);
-        });
-
-//        floatButton.setOnClickListener(v -> {
-//            getAttributes();
-//            showDisplayWindow();
-//        });
-        get_saved_preferences();
-
-        EditText editText = findViewById(R.id.editText_server_host);
-
-        findViewById(R.id.history_list).setOnClickListener(v -> {
-            Log.i("Scrcpy", "focus true");
-            editText.clearFocus();
-            showListPopulWindow(editText);
-        });
-
-        // 无头模式，实际上要隐藏掉所有控件，否则会被显示出 ip 地址
-        if (headlessMode) {
-            View scrollView = findViewById(R.id.main_scroll_view);
-            if (scrollView != null) {
-                scrollView.setVisibility(View.INVISIBLE);
-            }
-        }
-    }
-
-    private void showListPopulWindow(EditText mEditText) {
-        String[] list = listDevices();
-        if (list.length == 0) {  // 如果list为空，则使用本机填充一个
-            list = new String[]{"127.0.0.1"};
-        }
-        final ListPopupWindow listPopupWindow;
-        listPopupWindow = new ListPopupWindow(this);
-        listPopupWindow.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, list));//用android内置布局，或设计自己的样式
-        listPopupWindow.setAnchorView(mEditText);//以哪个控件为基准，在该处以mEditText为基准
-        listPopupWindow.setModal(true);
-        listPopupWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-
-        String[] finalList = list;
-        listPopupWindow.setOnItemClickListener(new AdapterView.OnItemClickListener() {//设置项点击监听
-            @Override
-            public void onItemClick(AdapterView<?> adapterView, View view, int i, long l) {
-                mEditText.setText(finalList[i].split(" ")[0]);
-                listPopupWindow.dismiss();
-            }
-        });
-        listPopupWindow.show();
-    }
-
-
-//    private void showDisplayWindow() {
-//        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-//            if (!Settings.canDrawOverlays(this)) {
-//                //启动Activity让用户授权
-//                Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
-//                startActivity(intent);
-//                return;
-//            }
-//        }
-//        Intent it = new Intent(this, FloatService.class);
-//        it.putExtra("ip", serverAdr);
-//        it.putExtra("w", screenWidth);
-//        it.putExtra("h", screenHeight);
-//        it.putExtra("b", videoBitrate);
-//        startService(it);
-//        finish();
-//    }
-
-    public String getPreKey(int id) {
-        return "Main:" + id;
-    }
-
-    public void OptionListRestore(int id, int hisId) {
-        OptionListRestore(id, hisId, null);
-    }
-
-    public void OptionListRestore(int id, int hisId, Supplier<String[]> his) {
-        final EditText text = findViewById(id);
-        String t = PreUtils.get(context, getPreKey(id), "");
-        text.setText(t);
-
-        String[] historyList = getHistoryList(getPreKey(hisId));
-        if (TextUtils.isEmpty(t)) {
-            if (historyList.length > 0) {
-                text.setText(historyList[0]);
-            }
-        } else {
-            text.setText(t);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
+                        if (page == Page.DEVICES || page == null) {
+                            finish();
+                        } else {
+                            returnToDevices();
+                        }
+                    });
         }
 
-        findViewById(hisId).setOnClickListener(v -> {
-            Log.i("Scrcpy", "focus true");
-            text.clearFocus();
-            String[] finalList = his != null ? his.get() : historyList;
-
-            final ListPopupWindow listPopupWindow;
-            listPopupWindow = new ListPopupWindow(this);
-            listPopupWindow.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, finalList));//用android内置布局，或设计自己的样式
-            listPopupWindow.setAnchorView(text);//以哪个控件为基准，在该处以mEditText为基准
-            listPopupWindow.setModal(true);
-            listPopupWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-
-            listPopupWindow.setOnItemClickListener(new AdapterView.OnItemClickListener() {//设置项点击监听
-                @Override
-                public void onItemClick(AdapterView<?> adapterView, View view, int i, long l) {
-                    text.setText(finalList[i]);
-                    listPopupWindow.dismiss();
-                }
-            });
-            listPopupWindow.show();
-        });
-    }
-
-    public String[] listApps() {
-        MgrClient.setServer(scrcpyxAddr);
-        try {
-            return Stream.concat(Stream.of(""), MgrClient.getClient()
-                            .listApps(ListAppsRequest.newBuilder().setDid(((EditText) findViewById(R.id.editText_server_host)).getText().toString()).build()).getAppsList().stream()
-                            .map(AppInfo::getPackageName))
-                    .sorted()
-                    .toArray(String[]::new);
-        } catch (StatusException e) {
-            return new String[0];
-        }
-    }
-
-    public String[] listDevices() {
-        MgrClient.setServer(scrcpyxAddr);
-        try {
-            return Stream.concat(
-                            MgrClient.getClient().listDevices(ListDevicesRequest.newBuilder().build())
-                                    .getDevicesList().stream()
-                                    .map((d) -> String.format("%s %s %s", d.getDid(), d.getModel(), d.getProduct())),
-                            Arrays.stream(getHistoryList())
-                    ).distinct()
-                    .toArray(String[]::new);
-        } catch (StatusException e) {
-            return new String[0];
-        }
-    }
-
-
-    public void get_saved_preferences() {
-        final EditText scrcpyxAddr = findViewById(R.id.scrcpyx_addr);
-        scrcpyxAddr.setText(PreUtils.get(context, Constant.SCRCPYX_ADDR, "127.0.0.1:50051"));
-        this.scrcpyxAddr = scrcpyxAddr.getText().toString();
-
-        OptionListRestore(R.id.start_app, R.id.start_app_history, this::listApps);
-        OptionListRestore(R.id.scrcpy_args, R.id.scrcpy_args_history);
-
-        final EditText editTextServerHost = findViewById(R.id.editText_server_host);
-        final Switch aSwitch0 = findViewById(R.id.switch0);
-        final Switch aSwitch1 = findViewById(R.id.switch1);
-        String historySpServerAdr = PreUtils.get(context, Constant.CONTROL_REMOTE_ADDR, "");
-        if (TextUtils.isEmpty(historySpServerAdr)) {
-            String[] historyList = getHistoryList();
-            if (historyList.length > 0) {
-                editTextServerHost.setText(historyList[0]);
-            }
-        } else {
-            editTextServerHost.setText(historySpServerAdr);
-        }
-        aSwitch0.setChecked(PreUtils.get(context, Constant.CONTROL_NO, false));
-        aSwitch1.setChecked(PreUtils.get(context, Constant.CONTROL_NAV, false));
-        setSpinner(R.array.options_resolution_values, R.id.spinner_video_resolution, Constant.PREFERENCE_SPINNER_RESOLUTION);
-        setSpinner(R.array.options_bitrate_keys, R.id.spinner_video_bitrate, Constant.PREFERENCE_SPINNER_BITRATE);
-        setSpinner(R.array.options_delay_keys, R.id.delay_control_spinner, Constant.PREFERENCE_SPINNER_DELAY);
-        if (aSwitch0.isChecked()) {
-            aSwitch1.setClickable(false);
-            aSwitch1.setTextColor(Color.GRAY);
-            // aSwitch1.setVisibility(View.GONE);
-        }
-
-        aSwitch0.setOnClickListener(v -> {
-            if (aSwitch0.isChecked()) {
-                aSwitch1.setClickable(false);
-                aSwitch1.setTextColor(Color.GRAY);
-                // aSwitch1.setVisibility(View.GONE);
+        if (headless) {
+            MirrorProfile recent = preferences.recents(manager).values().stream().findFirst().orElse(null);
+            if (recent != null && !manager.isEmpty()) {
+                profile = recent;
+                startSession();
             } else {
-                aSwitch1.setClickable(true);
-                aSwitch1.setTextColor(Color.WHITE);
-                // aSwitch1.setVisibility(View.VISIBLE);
+                finish();
             }
-        });
+            return;
+        }
+        showDevices();
+        refreshDevices();
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    public void set_display_nd_touch() {
-        DisplayMetrics metrics = new DisplayMetrics();
-        if (ViewConfiguration.get(context).hasPermanentMenuKey()) {
-            getWindowManager().getDefaultDisplay().getMetrics(metrics);
-        } else {
-            final Display display = getWindowManager().getDefaultDisplay();
-            display.getRealMetrics(metrics);
-        }
-//        float this_dev_height = metrics.heightPixels;
-//        float this_dev_width = metrics.widthPixels;
+    private void showDevices() {
+        page = Page.DEVICES;
+        LinearLayout content = ui.column();
+        LinearLayout top = ui.row();
+        TextView brand = ui.text(getText(R.string.mirror_brand), 19, MirrorUi.ACCENT);
+        brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        ui.addWeighted(top, brand, 0);
+        top.addView(ui.button(getText(R.string.mirror_settings), false, view -> editManager(null)));
+        ui.add(content, top, 0);
+        ui.add(content, ui.heading(getText(R.string.mirror_devices), 36), 24);
+        ui.add(content, ui.text(getText(R.string.mirror_devices_description), 16, MirrorUi.SECONDARY), 4);
+        deviceResults = ui.column();
+        ui.add(content, deviceResults, 20);
+        renderDeviceResults();
+        setScreen(ui.scrollable(content));
+    }
 
-        float this_dev_height = linearLayout.getHeight();
-        float this_dev_width = linearLayout.getWidth();
-        if (PreUtils.get(context, Constant.CONTROL_NAV, false) && !PreUtils.get(context, Constant.CONTROL_NO, false)) {
-            if (landscape) {
-                this_dev_width = this_dev_width - 96;
-            } else {                                                 //100 is the height of nav bar but need multiples of 8.
-                this_dev_height = this_dev_height - 96;
+    private void renderDeviceResults() {
+        deviceResults.removeAllViews();
+        LinearLayout status = ui.card();
+        LinearLayout statusRow = ui.row();
+        int label;
+        int action = R.string.mirror_refresh;
+        View.OnClickListener onAction = view -> refreshDevices();
+        switch (discovery) {
+            case READY:
+                label = R.string.mirror_manager_ready;
+                break;
+            case LOADING:
+                label = R.string.mirror_manager_loading;
+                break;
+            case SETUP_REQUIRED:
+                label = R.string.mirror_manager_missing;
+                action = R.string.mirror_manager_setup;
+                onAction = view -> editManager(null);
+                break;
+            default:
+                label = R.string.mirror_manager_unreachable;
+                action = R.string.mirror_manager_edit;
+                onAction = view -> editManager(null);
+                break;
+        }
+        TextView statusText = ui.text(getText(label), 15,
+                discovery == Discovery.READY ? MirrorUi.ACCENT : MirrorUi.TEXT);
+        statusText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ui.addWeighted(statusRow, statusText, 0);
+        Button statusAction = ui.button(getText(action), false, onAction);
+        if (discovery != Discovery.LOADING) {
+            statusRow.addView(statusAction);
+        }
+        ui.add(status, statusRow, 0);
+        ui.add(deviceResults, status, 0);
+        ui.add(deviceResults, ui.button(getText(R.string.mirror_manual), false, view -> enterDevice()), 10);
+        Map<String, MirrorProfile> recents = preferences.recents(manager);
+        if (!recents.isEmpty()) {
+            ui.add(deviceResults, ui.heading(getText(R.string.mirror_recent), 20), 24);
+            for (MirrorProfile recent : recents.values()) {
+                addDeviceRow(recent, true);
             }
         }
-        float remote_device_aspect_ratio = this_dev_height / this_dev_width;
-
-        if (!PreUtils.get(context, Constant.CONTROL_NO, false)) {
-            // Log.i("Screen", "setOnTouchListener: " + surfaceView.getWidth() + "x" + surfaceView.getHeight());
-//            surfaceView.setOnTouchListener((view, event) -> scrcpy.touchevent(event, landscape, surfaceView.getWidth(), surfaceView.getHeight()));
+        ui.add(deviceResults, ui.heading(getText(R.string.mirror_available), 20), 24);
+        for (DeviceInfo device : devices.values()) {
+            String name = device.getModel().isEmpty() ? device.getProduct() : device.getModel();
+            addDeviceRow(profileFor(recents.get(device.getDid()), device.getDid(), name), false);
         }
-
-        if (PreUtils.get(context, Constant.CONTROL_NAV, false) && !PreUtils.get(context, Constant.CONTROL_NO, false)) {
-            final View backButton = findViewById(R.id.back_button);
-            final View homeButton = findViewById(R.id.home_button);
-            final View appswitchButton = findViewById(R.id.appswitch_button);
-
-            if (backButton != null) {
-                backButton.setOnClickListener(v -> ScrcpyxView.scrcpy.sendKeyEvent(KeyEvent.KEYCODE_BACK));
-            }
-            if (homeButton != null) {
-                homeButton.setOnClickListener(v -> ScrcpyxView.scrcpy.sendKeyEvent(KeyEvent.KEYCODE_HOME));
-            }
-            if (appswitchButton != null) {
-                appswitchButton.setOnClickListener(v -> ScrcpyxView.scrcpy.sendKeyEvent(KeyEvent.KEYCODE_APP_SWITCH));
+        if (devices.isEmpty()) {
+            switch (discovery) {
+                case LOADING:
+                    addDeviceMessage(R.string.mirror_searching, 0);
+                    break;
+                case READY:
+                    addDeviceMessage(R.string.mirror_empty, R.string.mirror_empty_help);
+                    break;
+                case UNAVAILABLE:
+                    addDeviceMessage(R.string.mirror_unavailable_help, 0);
+                    ui.add(deviceResults, ui.button(getText(R.string.mirror_retry), false, view -> refreshDevices()), 8);
+                    break;
+                default:
+                    addDeviceMessage(R.string.mirror_manager_description, 0);
+                    break;
             }
         }
     }
 
-    private void setSpinner(final int textArrayOptionResId, final int textViewResId, final String preferenceId) {
+    private void addDeviceMessage(int headline, int description) {
+        LinearLayout card = ui.card();
+        ui.add(card, ui.text(getText(headline), 15, MirrorUi.TEXT), 0);
+        if (description != 0) {
+            ui.add(card, ui.text(getText(description), 14, MirrorUi.SECONDARY), 6);
+        }
+        ui.add(deviceResults, card, 8);
+    }
 
-        final Spinner spinner = findViewById(textViewResId);
-        ArrayAdapter<CharSequence> arrayAdapter = ArrayAdapter.createFromResource(this, textArrayOptionResId, android.R.layout.simple_spinner_item);
-        arrayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(arrayAdapter);
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                PreUtils.put(context, preferenceId, position);
+    private void addDeviceRow(MirrorProfile device, boolean recent) {
+        LinearLayout card = ui.card();
+        Button open = ui.button(device.name, false, view -> openSetup(device));
+        open.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        open.setPadding(0, 0, 0, 0);
+        open.setTextSize(18);
+        open.setBackground(null);
+        open.setForeground(getDrawable(android.R.drawable.list_selector_background));
+        String id = getString(R.string.mirror_device_id, device.deviceId);
+        open.setContentDescription(getString(R.string.mirror_connect_to, device.name) + ". " + id);
+        ui.add(card, open, 0);
+        TextView detail = ui.text(id, 14, MirrorUi.SECONDARY);
+        detail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ui.add(card, detail, 0);
+        if (recent) {
+            Button reconnect = ui.button(getString(R.string.mirror_reconnect) + " · " + modeText(device),
+                    false, view -> {
+                        profile = device;
+                        startWithManager();
+                    });
+            reconnect.setContentDescription(getString(R.string.mirror_connect_to, device.name)
+                    + ". " + modeText(device));
+            ui.add(card, reconnect, 12);
+        }
+        ui.add(deviceResults, card, 8);
+    }
+
+    private MirrorProfile profileFor(MirrorProfile saved, String id, String name) {
+        if (saved == null) {
+            return new MirrorProfile(id, name);
+        }
+        MirrorProfile result = new MirrorProfile(id, name.isEmpty() ? saved.name : name);
+        result.viewOnly = saved.viewOnly;
+        result.remoteNavigation = saved.remoteNavigation;
+        result.size = saved.size;
+        result.bitrate = saved.bitrate;
+        result.app = saved.app;
+        result.arguments = saved.arguments;
+        return result;
+    }
+
+    private void refreshDevices() {
+        int request = ++discoveryRequest;
+        devices.clear();
+        if (manager.isEmpty()) {
+            discovery = Discovery.SETUP_REQUIRED;
+            renderDeviceResults();
+            return;
+        }
+        discovery = Discovery.LOADING;
+        renderDeviceResults();
+        lookup(stub -> stub.listDevices(ListDevicesRequest.getDefaultInstance()).getDevicesList(), (found, failed) -> {
+            if (request != discoveryRequest) {
+                return;
             }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-                PreUtils.put(context, preferenceId, 0);
-            }
-        });
-        int selection = PreUtils.get(context, preferenceId, 0);
-        if (selection < arrayAdapter.getCount()) {
-            spinner.setSelection(selection);
-        } else {
-            spinner.setSelection(0);
-        }
-    }
-
-    private void getAttributes() {
-        final EditText scrcpyAddr = findViewById(R.id.scrcpyx_addr);
-        this.scrcpyxAddr = scrcpyAddr.getText().toString();
-        PreUtils.put(context, Constant.SCRCPYX_ADDR, this.scrcpyxAddr);
-
-        final EditText editTextServerHost = findViewById(R.id.editText_server_host);
-        serverAdr = editTextServerHost.getText().toString();
-        if (!TextUtils.isEmpty(serverAdr)) {
-            serverAdr = serverAdr.trim();
-        }
-        if (!TextUtils.isEmpty(serverAdr)) {
-            PreUtils.put(context, Constant.CONTROL_REMOTE_ADDR, serverAdr);
-        }
-        final Spinner videoResolutionSpinner = findViewById(R.id.spinner_video_resolution);
-        final Spinner videoBitrateSpinner = findViewById(R.id.spinner_video_bitrate);
-        final Spinner delayControlSpinner = findViewById(R.id.delay_control_spinner);
-        final Switch a_Switch0 = findViewById(R.id.switch0);
-        boolean no_control = a_Switch0.isChecked();
-        final Switch a_Switch1 = findViewById(R.id.switch1);
-        boolean nav = a_Switch1.isChecked();
-        PreUtils.put(context, Constant.CONTROL_NO, no_control);
-        PreUtils.put(context, Constant.CONTROL_NAV, nav);
-
-        final String[] videoResolutions = getResources().getStringArray(R.array.options_resolution_values)[videoResolutionSpinner.getSelectedItemPosition()].split("x");
-        screenHeight = Integer.parseInt(videoResolutions[0]);
-        screenWidth = Integer.parseInt(videoResolutions[1]);
-        videoBitrate = getResources().getIntArray(R.array.options_bitrate_values)[videoBitrateSpinner.getSelectedItemPosition()];
-        delayControl = getResources().getIntArray(R.array.options_delay_values)[delayControlSpinner.getSelectedItemPosition()];
-    }
-
-    private String[] getHistoryList() {
-        return getHistoryList(Constant.HISTORY_LIST_KEY);
-    }
-
-    private String[] getHistoryList(String key) {
-        String historyList = PreUtils.get(context, key, "");
-        if (TextUtils.isEmpty(historyList)) {
-            return new String[]{};
-        }
-        try {
-            JSONArray historyJson = new JSONArray(historyList);
-            String[] retList = new String[historyJson.length()];
-            for (int i = 0; i < historyJson.length(); i++) {
-                retList[i] = historyJson.get(i).toString();
-            }
-            return retList;
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return new String[]{};
-    }
-
-    /**
-     * 保存设备历史连接记录
-     */
-    private boolean saveHistory(String device) {
-        if (headlessMode) {
-            // 无头模式不保存记录
-            return false;
-        }
-        JSONArray historyJson = new JSONArray();
-        String[] historyList = getHistoryList();
-        if (historyList.length == 0) {
-            historyJson.put(device);
-        } else {
-            try {
-                historyJson.put(0, device);
-            } catch (JSONException e) {
-                e.printStackTrace();
-            }
-            // 最多记录 30 个
-            int count = Math.min(historyList.length, 30);
-            for (int i = 0; i < count; i++) {
-                if (!historyList[i].equals(device)) {
-                    historyJson.put(historyList[i]);
-                }
-            }
-        }
-        try {
-            return PreUtils.put(context, Constant.HISTORY_LIST_KEY, historyJson.toString());
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return false;
-    }
-
-    private void swapDimensions() {
-        int temp = screenHeight;
-        screenHeight = screenWidth;
-        screenWidth = temp;
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private void start_screen_copy_magic() {
-        setContentView(R.layout.surface);
-        final View decorView = getWindow().getDecorView();
-        decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        surfaceView = findViewById(R.id.decoder_surface);
-        final LinearLayout nav_bar = findViewById(R.id.nav_button_bar);
-        if (PreUtils.get(context, Constant.CONTROL_NAV, false) && !PreUtils.get(context, Constant.CONTROL_NO, false)) {
-            nav_bar.setVisibility(LinearLayout.VISIBLE);
-        } else {
-            nav_bar.setVisibility(LinearLayout.GONE);
-        }
-        linearLayout = findViewById(R.id.container1);
-        start_Scrcpy_service();
-    }
-
-    private void start_Scrcpy_service() {
-        if (!Progress.isShowing()) {
-            Progress.showDialog(MainActivity.this, getString(R.string.please_wait));
-        }
-        ThreadUtils.workPost(() -> {
-            int count = 50;
-            while (count > 0 && !surfaceView.isConnected()) {
-                count--;
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
-            int finalCount = count;
-            ThreadUtils.post(() -> {
-                Progress.closeDialog();
-                if (finalCount == 0) {
-                    if (serviceBound) {
-                        showMainView(true);
+            discovery = failed ? Discovery.UNAVAILABLE : Discovery.READY;
+            if (!failed) {
+                for (DeviceInfo device : found) {
+                    if (!device.getDid().isEmpty()) {
+                        devices.put(device.getDid(), device);
                     }
-                    Toast.makeText(context, "Connection Timed out 2", Toast.LENGTH_SHORT).show();
-                } else {
-                    first_time = false;
-                    // 连接成功后，再把按钮显示出来
-                    set_display_nd_touch();
-                    connectSuccessExt();
+                }
+            }
+            if (page == Page.DEVICES) {
+                renderDeviceResults();
+            }
+        });
+    }
+
+    private void editManager(Runnable afterSave) {
+        editText(R.string.mirror_address, R.string.mirror_manager_description, R.string.mirror_address_hint,
+                preferences.manager(), R.string.mirror_save, input -> {
+                    String address = MirrorProfile.managerAddress(input.getText().toString());
+                    if (address.isEmpty()) {
+                        input.setError(getText(R.string.mirror_address_error));
+                        return false;
+                    }
+                    preferences.setManager(address);
+                    if (!address.equals(manager)) {
+                        discoveryRequest++;
+                        devices.clear();
+                        discovery = Discovery.LOADING;
+                    }
+                    manager = address;
+                    if (afterSave != null) {
+                        afterSave.run();
+                    } else {
+                        showDevices();
+                        refreshDevices();
+                    }
+                    return true;
+                });
+    }
+
+    private void enterDevice() {
+        editText(R.string.mirror_manual, R.string.mirror_manual_help, R.string.mirror_manual_hint,
+                "", R.string.mirror_continue, input -> {
+                    String id = input.getText().toString().trim();
+                    if (id.isEmpty() || id.matches(".*\\s.*")) {
+                        input.setError(getText(R.string.mirror_device_id_error));
+                        return false;
+                    }
+                    openSetup(profileFor(preferences.recents(manager).get(id), id, ""));
+                    return true;
+                });
+    }
+
+    private void openSetup(MirrorProfile selected) {
+        profile = selected;
+        advancedExpanded = false;
+        showSetup();
+    }
+
+    private void showSetup() {
+        page = Page.SETUP;
+        LinearLayout content = ui.column();
+        topBack(content);
+        ui.add(content, ui.heading(getString(R.string.mirror_connect_to, profile.name), 30), 18);
+        ui.add(content, ui.text(getString(R.string.mirror_device_id, profile.deviceId), 14, MirrorUi.SECONDARY), 4);
+        ui.add(content, ui.heading(getText(R.string.mirror_mode), 20), 24);
+
+        LinearLayout modeCard = ui.card();
+        RadioGroup modes = new RadioGroup(this);
+        RadioButton viewOnly = addMode(modes, R.string.mirror_view, R.string.mirror_view_detail);
+        addMode(modes, R.string.mirror_control, R.string.mirror_control_detail);
+        modes.check(modes.getChildAt(profile.viewOnly ? 0 : 1).getId());
+        ui.add(modeCard, modes, 0);
+        ui.add(content, modeCard, 8);
+
+        LinearLayout appCard = ui.card();
+        ui.add(appCard, ui.heading(getText(R.string.mirror_launch_app), 16), 0);
+        Button appChoice = ui.button(appLabel(), false, view -> chooseApp());
+        ui.add(appCard, appChoice, 8);
+        ui.add(content, appCard, 12);
+
+        LinearLayout advanced = ui.card();
+        LinearLayout advancedFields = ui.column();
+        LinearLayout controlFields = ui.column();
+        Button advancedToggle = ui.button(advancedLabel(), false, view -> {
+            advancedExpanded = !advancedExpanded;
+            advancedFields.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
+            ((Button) view).setText(advancedLabel());
+        });
+        advancedToggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        ui.add(advanced, advancedToggle, 0);
+        addOption(advancedFields, R.string.mirror_video_size, sizeLabel(profile.size), view ->
+                chooseInt(R.string.mirror_video_size, MirrorProfile.VIDEO_SIZES, profile.size,
+                        this::sizeLabel, value -> profile.size = value, (Button) view));
+        addOption(advancedFields, R.string.mirror_bitrate, bitrateLabel(profile.bitrate), view ->
+                chooseInt(R.string.mirror_bitrate, MirrorProfile.BITRATES, profile.bitrate,
+                        this::bitrateLabel, value -> profile.bitrate = value, (Button) view));
+        CheckBox navigation = new CheckBox(this);
+        navigation.setText(R.string.mirror_navigation);
+        navigation.setTextColor(MirrorUi.TEXT);
+        navigation.setMinHeight(ui.dp(48));
+        navigation.setChecked(profile.remoteNavigation);
+        navigation.setOnCheckedChangeListener((view, checked) -> profile.remoteNavigation = checked);
+        ui.add(controlFields, navigation, 12);
+        addOption(controlFields, R.string.mirror_arguments, argumentsLabel(), view -> editArguments((Button) view));
+        ui.add(advancedFields, controlFields, 0);
+        ui.add(advanced, advancedFields, 0);
+        advancedFields.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
+        ui.add(content, advanced, 12);
+
+        Button start = ui.button(startLabel(), true, view -> startWithManager());
+        Consumer<Boolean> updateMode = onlyView -> {
+            appCard.setVisibility(onlyView ? View.GONE : View.VISIBLE);
+            controlFields.setVisibility(onlyView ? View.GONE : View.VISIBLE);
+            start.setText(startLabel());
+        };
+        updateMode.accept(profile.viewOnly);
+        modes.setOnCheckedChangeListener((group, checkedId) -> {
+            profile.viewOnly = checkedId == viewOnly.getId();
+            updateMode.accept(profile.viewOnly);
+        });
+        LinearLayout screen = ui.column();
+        screen.addView(ui.scrollable(content), new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout footer = ui.column();
+        ui.add(footer, start, 0);
+        ui.centerContent(footer, footer, 8, 12);
+        ui.add(screen, footer, 0);
+        setScreen(screen);
+    }
+
+    private void topBack(LinearLayout content) {
+        LinearLayout row = ui.row();
+        Button back = ui.button(getText(R.string.mirror_back), false, view -> returnToDevices());
+        row.addView(back);
+        ui.add(content, row, 0);
+    }
+
+    private RadioButton addMode(RadioGroup modes, int title, int detail) {
+        RadioButton option = new RadioButton(this);
+        option.setId(View.generateViewId());
+        String mode = getString(title);
+        SpannableString label = new SpannableString(mode + "\n" + getString(detail));
+        label.setSpan(new StyleSpan(Typeface.BOLD), 0, mode.length(), 0);
+        label.setSpan(new ForegroundColorSpan(MirrorUi.SECONDARY), mode.length() + 1, label.length(), 0);
+        option.setText(label);
+        option.setTextColor(MirrorUi.TEXT);
+        option.setTextSize(15);
+        option.setPadding(0, ui.dp(10), 0, ui.dp(10));
+        option.setMinHeight(ui.dp(62));
+        modes.addView(option, new RadioGroup.LayoutParams(-1, -2));
+        return option;
+    }
+
+    private void addOption(LinearLayout target, int label, CharSequence value, View.OnClickListener action) {
+        TextView text = ui.text(getText(label), 14, MirrorUi.SECONDARY);
+        Button button = ui.button(value, false, action);
+        button.setId(View.generateViewId());
+        text.setLabelFor(button.getId());
+        ui.add(target, text, 14);
+        ui.add(target, button, 6);
+    }
+
+    private String advancedLabel() {
+        return getString(R.string.mirror_advanced) + (advancedExpanded ? "  ▴" : "  ▾");
+    }
+
+    private CharSequence modeText(MirrorProfile device) {
+        return getText(device.viewOnly ? R.string.mirror_view : R.string.mirror_control);
+    }
+
+    private CharSequence startLabel() {
+        return getText(profile.viewOnly ? R.string.mirror_start_view : R.string.mirror_start_control);
+    }
+
+    private CharSequence appLabel() {
+        return profile.app.isEmpty() ? getText(R.string.mirror_current_screen) : profile.app;
+    }
+
+    private CharSequence argumentsLabel() {
+        return profile.arguments.isEmpty() ? getText(R.string.mirror_arguments_default) : profile.arguments;
+    }
+
+    private CharSequence sizeLabel(int size) {
+        return getString(R.string.mirror_video_size_value, size);
+    }
+
+    private CharSequence bitrateLabel(int bitrate) {
+        return bitrate == 0 ? getText(R.string.mirror_default)
+                : getString(R.string.mirror_bitrate_value, bitrate / 1_000_000);
+    }
+
+    private void chooseInt(int title, int[] options, int current, IntFunction<CharSequence> label,
+                           IntConsumer select, Button button) {
+        CharSequence[] labels = new CharSequence[options.length];
+        int checked = -1;
+        for (int i = 0; i < options.length; i++) {
+            labels[i] = label.apply(options[i]);
+            if (options[i] == current) {
+                checked = i;
+            }
+        }
+        new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels, checked, (dialog, choice) -> {
+            select.accept(options[choice]);
+            button.setText(labels[choice]);
+            dialog.dismiss();
+        }).setNegativeButton(R.string.mirror_cancel, null).show();
+    }
+
+    private void editArguments(Button button) {
+        editText(R.string.mirror_arguments, 0, R.string.mirror_arguments_hint, profile.arguments,
+                R.string.mirror_save, input -> {
+                    profile.arguments = input.getText().toString().trim();
+                    button.setText(argumentsLabel());
+                    return true;
+                });
+    }
+
+    private void chooseApp() {
+        new AlertDialog.Builder(this).setTitle(R.string.mirror_launch_app)
+                .setItems(new CharSequence[]{getText(R.string.mirror_current_screen),
+                        getText(R.string.mirror_app_browse), getText(R.string.mirror_app_manual)}, (dialog, choice) -> {
+                    switch (choice) {
+                        case 0:
+                            selectApp("");
+                            break;
+                        case 1:
+                            if (manager.isEmpty()) {
+                                editManager(this::browseApps);
+                            } else {
+                                browseApps();
+                            }
+                            break;
+                        default:
+                            enterApp();
+                            break;
+                    }
+                }).setNegativeButton(R.string.mirror_cancel, null).show();
+    }
+
+    private void selectApp(String name) {
+        profile.app = name;
+        showSetup();
+    }
+
+    private void enterApp() {
+        editText(R.string.mirror_app_manual, 0, R.string.mirror_app_hint, profile.app, R.string.mirror_save,
+                input -> {
+                    selectApp(input.getText().toString().trim());
+                    return true;
+                });
+    }
+
+    private void browseApps() {
+        String id = profile.deviceId;
+        AlertDialog loading = new AlertDialog.Builder(this).setTitle(R.string.mirror_launch_app)
+                .setMessage(R.string.mirror_app_loading).setNegativeButton(R.string.mirror_cancel, null).show();
+        lookup(stub -> stub.listApps(ListAppsRequest.newBuilder().setDid(id).build()).getAppsList(), (apps, failed) -> {
+            if (!loading.isShowing()) {
+                return;
+            }
+            loading.dismiss();
+            AlertDialog.Builder result = new AlertDialog.Builder(this).setTitle(R.string.mirror_launch_app)
+                    .setNeutralButton(R.string.mirror_app_manual, (dialog, choice) -> enterApp())
+                    .setNegativeButton(R.string.mirror_cancel, null);
+            if (failed || apps.isEmpty()) {
+                result.setMessage(failed ? R.string.mirror_app_error : R.string.mirror_app_empty);
+            } else {
+                List<String> names = new ArrayList<>();
+                for (AppInfo app : apps) {
+                    names.add(app.getPackageName());
+                }
+                names.sort(String::compareTo);
+                result.setItems(names.toArray(new String[0]), (dialog, choice) -> selectApp(names.get(choice)));
+            }
+            result.show();
+        });
+    }
+
+    private void editText(int title, int help, int hint, String value, int confirm, ConfirmInput onSave) {
+        LinearLayout form = ui.column();
+        form.setPadding(ui.dp(22), ui.dp(12), ui.dp(22), 0);
+        if (help != 0) {
+            ui.add(form, ui.text(getText(help), 15, MirrorUi.SECONDARY), 0);
+        }
+        EditText field = ui.input(getText(hint), value, TEXT_ENTRY);
+        field.setContentDescription(getText(title));
+        ui.add(form, field, help == 0 ? 0 : 12);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(form)
+                .setPositiveButton(confirm, null).setNegativeButton(R.string.mirror_cancel, null).create();
+        dialog.setOnShowListener(event -> {
+            field.requestFocus();
+            field.setSelection(field.length());
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                if (onSave.accept(field)) {
+                    dialog.dismiss();
+                    InputMethodManager keyboard = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (keyboard != null) {
+                        keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
+                    }
                 }
             });
         });
-        if (first_time) {
-            surfaceView.start(scrcpyxAddr, serverAdr, app, args, MainActivity.this);
-        }
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.show();
     }
 
-    @SuppressLint("SourceLockedOrientationActivity")
-    @Override
-    public void loadNewRotation() {
-        if (first_time) {
-            first_time = false;
-        }
-        result_of_Rotation = true;
-        landscape = !landscape;
-        swapDimensions();
-        if (landscape) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    private interface ConfirmInput {
+        boolean accept(EditText field);
+    }
+
+    private interface ManagerRequest<T> {
+        T run(ScrcpyxMgrServiceGrpc.ScrcpyxMgrServiceBlockingV2Stub stub) throws Exception;
+    }
+
+    private <T> void lookup(ManagerRequest<T> request, BiConsumer<T, Boolean> complete) {
+        String address = manager;
+        lookups.execute(() -> {
+            ManagedChannel channel = null;
+            try {
+                channel = MgrClient.connect(address);
+                T value = request.run(ScrcpyxMgrServiceGrpc.newBlockingV2Stub(channel)
+                        .withDeadlineAfter(4, TimeUnit.SECONDS));
+                main.post(() -> {
+                    if (!isDestroyed() && !isFinishing()) {
+                        complete.accept(value, false);
+                    }
+                });
+            } catch (Exception error) {
+                Log.w("Scrcpyx", "Manager lookup failed", error);
+                main.post(() -> {
+                    if (!isDestroyed() && !isFinishing()) {
+                        complete.accept(null, true);
+                    }
+                });
+            } finally {
+                if (channel != null) {
+                    channel.shutdownNow();
+                }
+            }
+        });
+    }
+
+    private void startWithManager() {
+        if (manager.isEmpty()) {
+            editManager(this::startSession);
         } else {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            startSession();
         }
     }
 
-    @Override
-    public void errorDisconnect() {
-        Progress.closeDialog();
-        Dialog.displayDialog(this, getString(R.string.disconnect), getString(R.string.disconnect_ask), () -> {
-            if (serviceBound) {
-                showMainView(true);
-                first_time = true;
-            } else {
-//                MainActivity.this.finish();
+    private void startSession() {
+        stopSession();
+        page = Page.SESSION;
+        live = false;
+        streamWidth = 0;
+        streamHeight = 0;
+        final Scrcpy attempt = new Scrcpy();
+        session = attempt;
+        showSession();
+        showProgress(R.string.mirror_contacting);
+        connectionTimeout = () -> {
+            if (session == attempt && !live) {
+                failSession(R.string.mirror_session_timeout, R.string.mirror_session_timeout_help, false);
             }
-        }, false);
-    }
-
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        if (serviceBound) {
-            resumeScrcpy = true;
-            // 返回到主页面，属于用户主动断开场景
-//            showMainView(false);
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (!first_time && !result_of_Rotation) {
-            final View decorView = getWindow().getDecorView();
-            decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-            if (serviceBound) {
-                // 黑屏无需修复， 因为只是自带的配置问题
-                linearLayout = findViewById(R.id.container1);
+        };
+        main.postDelayed(connectionTimeout, CONNECT_TIMEOUT_MS);
+        DisplayMetrics display = getResources().getDisplayMetrics();
+        Scrcpy.ServiceCallbacks listener = new Scrcpy.ServiceCallbacks() {
+            @Override
+            public void onStartingMirror() {
+                onSession(attempt, () -> showProgress(R.string.mirror_starting));
             }
+
+            @Override
+            public void onWaitingForVideo() {
+                onSession(attempt, () -> showProgress(R.string.mirror_waiting));
+            }
+
+            @Override
+            public void onStreamSizeChanged(int width, int height) {
+                onSession(attempt, () -> {
+                    streamWidth = width;
+                    streamHeight = height;
+                    fitVideo();
+                });
+            }
+
+            @Override
+            public void onFirstFrameRendered() {
+                onSession(attempt, MainActivity.this::showLive);
+            }
+
+            @Override
+            public void loadNewRotation() {}
+
+            @Override
+            public boolean usesAdaptiveViewport() {
+                return true;
+            }
+
+            @Override
+            public void errorDisconnect() {
+                onConnectionEnded(false);
+            }
+
+            @Override
+            public void onConnectionEnded(boolean managerUnavailable) {
+                onSession(attempt, () -> {
+                    if (live) {
+                        failSession(R.string.mirror_session_lost, R.string.mirror_session_lost_help, managerUnavailable);
+                    } else if (managerUnavailable) {
+                        failSession(R.string.mirror_manager_unreachable, R.string.mirror_unavailable_help, true);
+                    } else {
+                        failSession(R.string.mirror_session_error, R.string.mirror_session_error_help, false);
+                    }
+                });
+            }
+        };
+        try {
+            mirror.start(manager, profile.deviceId, profile.viewOnly ? "" : profile.app,
+                    profile.serverArguments(display.widthPixels, display.heightPixels, display.densityDpi), listener);
+        } catch (IllegalArgumentException error) {
+            Log.w("Scrcpyx", "Invalid session options", error);
+            failSession(R.string.mirror_invalid_options, R.string.mirror_invalid_options_help, false);
         }
-        if (resumeScrcpy && !result_of_Rotation) {
-            resumeScrcpy = false;
-            connectScrcpyServer(PreUtils.get(context, Constant.CONTROL_REMOTE_ADDR, ""));
+    }
+
+    private void onSession(Scrcpy attempt, Runnable update) {
+        main.post(() -> {
+            if (session == attempt && !isDestroyed() && !isFinishing()) {
+                update.run();
+            }
+        });
+    }
+
+    private void showSession() {
+        LinearLayout screen = ui.column();
+        LinearLayout header = ui.row();
+        header.setPadding(ui.dp(16), ui.dp(5), ui.dp(12), ui.dp(5));
+        LinearLayout identity = ui.column();
+        TextView name = ui.heading(headless ? getText(R.string.mirror_brand) : profile.name, 18);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        ui.add(identity, name, 0);
+        sessionSubtitle = ui.text(modeText(profile), 14, MirrorUi.SECONDARY);
+        sessionSubtitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ui.add(identity, sessionSubtitle, 1);
+        ui.addWeighted(header, identity, 0);
+        sessionExit = ui.button(getText(R.string.mirror_cancel), false, view -> returnToDevices());
+        LinearLayout.LayoutParams exitParams = new LinearLayout.LayoutParams(-2, -2);
+        exitParams.setMarginStart(ui.dp(10));
+        header.addView(sessionExit, exitParams);
+        ui.add(screen, header, 0);
+
+        viewport = new FrameLayout(this);
+        viewport.setBackgroundColor(Color.BLACK);
+        viewport.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> fitVideo());
+        screen.addView(viewport, new LinearLayout.LayoutParams(-1, 0, 1));
+        mirror = new ScrcpyxView(this, null, session);
+        mirror.setContentDescription(getText(R.string.mirror_video));
+        mirror.setRemoteInputEnabled(false);
+        mirror.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        viewport.addView(mirror, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+
+        sessionMessage = ui.column();
+        sessionOverlay = ui.scrollable(sessionMessage, Gravity.CENTER_VERTICAL);
+        sessionOverlay.setBackgroundColor(MirrorUi.BACKGROUND);
+        viewport.addView(sessionOverlay, new FrameLayout.LayoutParams(-1, -1));
+
+        remoteNavigation = ui.row();
+        remoteNavigation.setPadding(ui.dp(8), ui.dp(5), ui.dp(8), ui.dp(5));
+        addRemoteKey(R.string.mirror_remote_back, KeyEvent.KEYCODE_BACK, 0);
+        addRemoteKey(R.string.mirror_remote_home, KeyEvent.KEYCODE_HOME, 6);
+        addRemoteKey(R.string.mirror_remote_recents, KeyEvent.KEYCODE_APP_SWITCH, 6);
+        remoteNavigation.setVisibility(View.GONE);
+        ui.add(screen, remoteNavigation, 0);
+        setScreen(screen);
+    }
+
+    private void addRemoteKey(int label, int keyCode, int startMargin) {
+        ui.addWeighted(remoteNavigation, ui.button(getText(label), false, view -> {
+            if (live && session != null) {
+                session.sendKeyEvent(keyCode);
+            }
+        }), startMargin);
+    }
+
+    private void fitVideo() {
+        if (mirror == null || streamWidth == 0 || streamHeight == 0
+                || viewport.getWidth() == 0 || viewport.getHeight() == 0) {
+            return;
         }
-        resumeScrcpy = false;  // 两处都要resumeScrcpy设置为false
-        result_of_Rotation = false;
+        float scale = Math.min((float) viewport.getWidth() / streamWidth, (float) viewport.getHeight() / streamHeight);
+        int width = Math.max(1, Math.round(streamWidth * scale));
+        int height = Math.max(1, Math.round(streamHeight * scale));
+        ViewGroup.LayoutParams params = mirror.getLayoutParams();
+        if (params.width != width || params.height != height) {
+            params.width = width;
+            params.height = height;
+            mirror.setLayoutParams(params);
+        }
+    }
+
+    private void showProgress(int label) {
+        if (live) {
+            return;
+        }
+        sessionMessage.removeAllViews();
+        ProgressBar spinner = new ProgressBar(this);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34));
+        size.gravity = Gravity.CENTER_HORIZONTAL;
+        sessionMessage.addView(spinner, size);
+        TextView progress = ui.heading(getText(label), 23);
+        progress.setGravity(Gravity.CENTER);
+        progress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ui.add(sessionMessage, progress, 16);
+        sessionSubtitle.setText(getText(label));
+    }
+
+    private void showLive() {
+        if (live) {
+            return;
+        }
+        live = true;
+        main.removeCallbacks(connectionTimeout);
+        connectionTimeout = null;
+        sessionOverlay.setVisibility(View.GONE);
+        sessionSubtitle.setText(getString(R.string.mirror_live, modeText(profile)));
+        sessionSubtitle.setTextColor(MirrorUi.ACCENT);
+        sessionExit.setText(R.string.mirror_disconnect);
+        mirror.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        mirror.setRemoteInputEnabled(!profile.viewOnly);
+        remoteNavigation.setVisibility(!profile.viewOnly && profile.remoteNavigation ? View.VISIBLE : View.GONE);
+        if (!headless) {
+            preferences.remember(manager, profile);
+        }
+    }
+
+    private void failSession(int title, int detail, boolean managerUnavailable) {
+        stopSession();
+        live = false;
+        remoteNavigation.setVisibility(View.GONE);
+        sessionExit.setText(R.string.mirror_cancel);
+        sessionSubtitle.setText(modeText(profile));
+        sessionSubtitle.setTextColor(MirrorUi.SECONDARY);
+        sessionOverlay.setVisibility(View.VISIBLE);
+        sessionMessage.removeAllViews();
+        LinearLayout error = ui.card();
+        TextView headline = ui.heading(getText(title), 23);
+        headline.setTextColor(MirrorUi.ERROR);
+        headline.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ui.add(error, headline, 0);
+        ui.add(error, ui.text(getText(detail), 16, MirrorUi.SECONDARY), 8);
+        if (title != R.string.mirror_invalid_options || headless) {
+            ui.add(error, ui.button(getText(R.string.mirror_retry), true, view -> startSession()), 16);
+        }
+        if (!headless) {
+            if (managerUnavailable) {
+                ui.add(error, ui.button(getText(R.string.mirror_manager_edit), false,
+                        view -> editManager(this::startSession)), 8);
+            }
+            ui.add(error, ui.button(getText(R.string.mirror_edit_session), false, view -> showSetup()), 8);
+            ui.add(error, ui.button(getText(R.string.mirror_change_device), false, view -> returnToDevices()), 8);
+        }
+        ui.add(sessionMessage, error, 0);
+        headline.announceForAccessibility(getText(title));
+    }
+
+    private void stopSession() {
+        if (connectionTimeout != null) {
+            main.removeCallbacks(connectionTimeout);
+            connectionTimeout = null;
+        }
+        if (session != null) {
+            Scrcpy previous = session;
+            session = null;
+            previous.stop();
+        }
+        if (mirror != null) {
+            viewport.removeView(mirror);
+            mirror = null;
+        }
+    }
+
+    private void returnToDevices() {
+        stopSession();
+        if (headless) {
+            finishAndRemoveTask();
+            return;
+        }
+        showDevices();
+        if (discovery == Discovery.LOADING) {
+            refreshDevices();
+        }
+    }
+
+    private void setScreen(View screen) {
+        FrameLayout root = new FrameLayout(this);
+        root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
+        ui.applyWindowInsets(root);
+        setContentView(root);
     }
 
     @Override
     public void onBackPressed() {
-        if (timestamp == 0) {
-            if (serviceBound) {
-                timestamp = SystemClock.uptimeMillis();
-                Toast.makeText(context, "Press again to exit", Toast.LENGTH_SHORT).show();
-            } else {
-                finish();
-            }
+        if (page == Page.DEVICES || page == null) {
+            super.onBackPressed();
         } else {
-            long now = SystemClock.uptimeMillis();
-            if (now < timestamp + 1000) {
-                timestamp = 0;
-                if (serviceBound) {
-                    showMainView(true);
-                    first_time = true;
-                    errorCount = 0;  // 主动断开连接，将错误计数重置为 0
-                } else {
-                    finish();
-                }
-            }
-            timestamp = 0;
+            returnToDevices();
         }
     }
 
     @Override
-    public void onSensorChanged(SensorEvent sensorEvent) {
-        if (sensorEvent.sensor.getType() == Sensor.TYPE_PROXIMITY) {
-            if (sensorEvent.values[0] == 0) {
-                if (serviceBound) {
-                    // 该事件会使远程手机 按下电源键，触发方式：按住距离传感器，然后点击屏幕即可锁屏
-                    // 发送横竖屏会导致抬起事件无效
-                    // scrcpy.sendKeyevent(28);
-                }
-            } else {
-                if (serviceBound) {
-                    // 发送横竖屏会导致抬起事件无效
-                    // scrcpy.sendKeyevent(29);
-                }
-            }
-        }
+    protected void onDestroy() {
+        stopSession();
+        lookups.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
-
-    @Override
-    public void onAccuracyChanged(Sensor sensor, int i) {
-
-    }
-
-    private String OptionListSave(int id, int hisId) {
-        final EditText scrcpyAddr = findViewById(id);
-        String text = scrcpyAddr.getText().toString();
-        PreUtils.put(context, getPreKey(id), text);
-
-        JSONArray historyJson = new JSONArray();
-        String[] historyList = getHistoryList(getPreKey(hisId));
-        if (historyList.length == 0) {
-            historyJson.put(text);
-        } else {
-            try {
-                historyJson.put(0, text);
-            } catch (JSONException e) {
-                e.printStackTrace();
-            }
-            // 最多记录 30 个
-            int count = Math.min(historyList.length, 30);
-            for (int i = 0; i < count; i++) {
-                if (!historyList[i].equals(text)) {
-                    historyJson.put(historyList[i]);
-                }
-            }
-        }
-        try {
-            PreUtils.put(context, getPreKey(hisId), historyJson.toString());
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return text;
-    }
-
-    private String app;
-    private List<String> args;
-
-    private void connectScrcpyServer(String serverAdr) {
-        if (!TextUtils.isEmpty(serverAdr)) {
-            saveHistory(serverAdr);  // 保存到历史记录
-            this.app = OptionListSave(R.id.start_app, R.id.start_app_history);
-            String argsStr = OptionListSave(R.id.scrcpy_args, R.id.scrcpy_args_history);
-            String[] serverInfo = Util.getServerHostAndPort(serverAdr);
-            String serverHost = serverInfo[0];
-            int serverPort = Integer.parseInt(serverInfo[1]);
-
-            Progress.showDialog(MainActivity.this, getString(R.string.please_wait));
-            ThreadUtils.workPost(() -> {
-                AssetManager assetManager = getAssets();
-                Log.d("Scrcpy", "File scrcpy-server.jar try write");
-                try {
-                    InputStream input_Stream = assetManager.open("scrcpy-server.jar");
-                    byte[] buffer = new byte[input_Stream.available()];
-                    input_Stream.read(buffer);
-                    File scrcpyDir = context.getExternalFilesDir("scrcpy");
-                    if (!scrcpyDir.exists()) {
-                        scrcpyDir.mkdirs();
-                    }
-                    FileOutputStream outputStream = new FileOutputStream(new File(context.getExternalFilesDir("scrcpy"), "scrcpy-server.jar"));
-                    outputStream.write(buffer);
-                    outputStream.flush();
-                    outputStream.close();
-
-                    // fileBase64 = Base64.encode(buffer, 2);
-                } catch (IOException e) {
-                    Log.d("Scrcpy", "File scrcpy-server.jar write faild");
-                }
-
-                List<String> args = new ArrayList<>(SendCommands.scrcpyCmd);
-                if (!argsStr.isBlank()) {
-                    args.addAll(Arrays.asList(argsStr.split(" ")));
-                }
-                args.add("max_size=" + Math.max(screenWidth, screenHeight));
-                // fullscreen -> create a virtual display with device resolution
-                int fullscreen = args.indexOf("fullscreen");
-                if (fullscreen == -1) {
-                    fullscreen = args.indexOf("f");
-                }
-                WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-                if (wm != null && fullscreen != -1) {
-                    DisplayMetrics metrics = new DisplayMetrics();
-                    wm.getDefaultDisplay().getMetrics(metrics);
-                    int widthPx = metrics.widthPixels;
-                    int heightPx = metrics.heightPixels;
-                    int densityDpi = metrics.densityDpi;  // physical DPI
-
-                    // Determine scale to limit max side to 1024 pixels
-                    // use surface view size?
-                    int maxSide = Math.max(screenHeight, screenWidth);
-                    float scale = 1.0f;
-
-                    if (widthPx >= heightPx && widthPx > maxSide) {
-                        scale = maxSide / (float) widthPx;
-                    } else if (heightPx > widthPx && heightPx > maxSide) {
-                        scale = maxSide / (float) heightPx;
-                    }
-
-                    int scaledWidthPx = Math.round(widthPx * scale);
-                    int scaledHeightPx = Math.round(heightPx * scale);
-
-                    int adjustedDpi = Math.round(densityDpi * scale);
-                    args.set(fullscreen, String.format("new_display=%sx%s/%s", scaledWidthPx, scaledHeightPx, adjustedDpi));
-                }
-                this.args = args;
-
-                MgrClient.setServer(scrcpyxAddr);
-                if (sendCommands.SendAdbCommands(context, null, serverAdr, serverPort, Integer.parseInt(Util.getServerHostAndPort(scrcpyxAddr)[1]), Util.getServerHostAndPort(scrcpyxAddr)[0], videoBitrate, Math.max(screenHeight, screenWidth), args) == 0) {
-                    ThreadUtils.post(() -> {
-                        if (!MainActivity.this.isFinishing()) {
-                            // 进入主线程
-                            Log.e("Scrcpy: ", "from startButton");
-                            start_screen_copy_magic();
-                        }
-                    });
-                } else {
-                    ThreadUtils.post(Progress::closeDialog);
-                    Toast.makeText(context, "Network OR ADB connection failed", Toast.LENGTH_SHORT).show();
-                    connectExitExt();
-                }
-            });
-        } else {
-            Toast.makeText(context, "Server Address Empty", Toast.LENGTH_SHORT).show();
-            connectExitExt();
-        }
-    }
-
-    /**
-     * 连接成功了，而且成功的显示了画面出来
-     */
-    protected void connectSuccessExt() {
-        errorCount = 0;
-    }
-
-    protected void connectExitExt() {
-        this.connectExitExt(false);
-    }
-
-    /**
-     * 连接失败的额外处理
-     */
-    protected void connectExitExt(boolean userDisconnect) {
-        if (!userDisconnect) {  // userDisconnect : 用户主动断开连接
-            errorCount += 1;
-            // errorCount = 0;
-            Log.i("Scrcpy", "连接错误次数: " + errorCount);
-            // 错误 3 次，则重启 adb 服务
-            App.startAdbServer();
-        }
-        // 如果是无头模式，自行弹出重连选项
-        if (headlessMode && !resumeScrcpy && !result_of_Rotation) {
-            // 非用户主动断开、非页面切换、非横竖屏切换，才会自动弹出断连提示
-            if (!userDisconnect) {
-                Dialog.displayDialog(this, getString(R.string.connect_faild), getString(R.string.connect_faild_ask), () -> {
-                    // 重试连接
-                    connectScrcpyServer(PreUtils.get(context, Constant.CONTROL_REMOTE_ADDR, ""));
-                }, () -> {
-
-                    // 取消重试
-                    finishAndRemoveTask();
-                });
-            } else {
-                finishAndRemoveTask();
-            }
-        }
-//        Log.i("Scrcpy", "headlessMode： " + headlessMode +
-//                " ,resumeScrcpy: " + resumeScrcpy + " ,result_of_Rotation: " + result_of_Rotation);
-    }
-
 }
