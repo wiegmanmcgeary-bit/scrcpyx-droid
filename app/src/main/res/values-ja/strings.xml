@@ -1,19 +1,18 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">ScrcpyForAndroid</string>
-  <string name="label_scrcpyx_mgr_ip">Scrcpyx Mgr Addr</string>
-  <string name="label_server_ip">リモートデバイス IP アドレス、例: 192.168.0.73</string>
-  <string name="label_video_resolution">解像度</string>
-  <string name="delay_control">遅延コントロール</string>
-  <string name="label_video_bitrate">ビットレート</string>
+  <string name="label_scrcpyx_mgr_ip">マネージャーのアドレス</string>
+  <string name="label_server_ip">デバイス ID</string>
+  <string name="label_video_resolution">最大解像度</string>
+
   <string name="label_x">x</string>
-  <string name="action_start">開始</string>
+  <string name="action_start">ミラーリングを開始</string>
   <string name="appswitch_button">=</string>
   <string name="home_button">o</string>
   <string name="back_button">\u003C</string>
-  <string name="switch0">ビューイングモード (コントロールなし)</string>
-  <string name="switch1">下部のコントロールボタン (戻るボタン)</string>
-  <string name="connect_tips">ヒント: デバイスでワイヤレスデバッグを有効化する必要があります。\n\t\tadb ポートコマンドのリセット: adb tcpip 5555</string>
+  <string name="switch0">表示のみ</string>
+  <string name="switch1">リモートナビゲーションを表示</string>
+
   <string name="please_wait">接続中 …</string>
   <string name="connect_faild">接続に失敗しました</string>
   <string name="connect_faild_ask">接続を再試行しますか？</string>
@@ -29,26 +28,44 @@
     <item>800x448</item>
     <item>640x360</item>
   </string-array>
-  <string-array name="options_delay_keys">
-    <item>高 (100 ミリ秒)</item>
-    <item>中 (60 ミリ秒)</item>
-    <item>低 (30 ミリ秒)</item>
-  </string-array>
-  <integer-array name="options_delay_values">
-    <item>100</item>
-    <item>60</item>
-    <item>30</item>
-  </integer-array>
-  <string-array name="options_bitrate_keys">
-    <item>6 Mbps</item>
-    <item>4 Mbps</item>
-    <item>2 Mbps</item>
-    <item>1 Mbps</item>
-  </string-array>
-  <integer-array name="options_bitrate_values">
-    <item>6144000</item>
-    <item>4096000</item>
-    <item>2048000</item>
-    <item>1024000</item>
-  </integer-array>
+
+    <string name="brand">ScrcpyX</string>
+    <string name="brand_description">Android ミラーリング</string>
+    <string name="section_connection">画面をミラーリング</string>
+    <string name="connection_description">ScrcpyX マネージャー経由で接続します。</string>
+    <string name="manager_hint">ホスト名または IP アドレスとポート</string>
+    <string name="device_hint">デバイス ID を入力</string>
+    <string name="browse">参照</string>
+    <string name="history">履歴</string>
+    <string name="session_settings">セッション設定</string>
+    <string name="launch_app">起動するアプリ</string>
+    <string name="launch_app_hint">パッケージ名（任意）</string>
+    <string name="server_arguments">サーバー引数</string>
+    <string name="server_arguments_hint">任意</string>
+    <string name="choose_device">デバイスを選択</string>
+    <string name="choose_app">アプリを選択</string>
+    <string name="arguments_history">最近使ったサーバー引数</string>
+    <string name="no_choices">表示できる項目がありません。</string>
+    <string name="loading_devices">デバイスを検索中…</string>
+    <string name="loading_apps">アプリを検索中…</string>
+    <string name="manager_required">マネージャーのアドレスを入力してください。</string>
+    <string name="manager_port_invalid">ホスト名と 1～65535 のポートを入力してください。</string>
+    <string name="device_required">デバイス ID を選択するか入力してください。</string>
+    <string name="manager_lookup_failed">一覧を取得できませんでした。マネージャーのアドレスを確認して再試行してください。</string>
+    <string name="connection_failed">接続できませんでした。マネージャーのアドレスとデバイス ID を確認してください。</string>
+    <string name="connection_lost">セッションが終了しました。ミラーリングを再開するには再接続してください。</string>
+    <string name="connection_timed_out">接続がタイムアウトしました。もう一度接続してください。</string>
+    <string name="remote_back">戻る</string>
+    <string name="remote_home">ホーム</string>
+    <string name="remote_recents">最近のアプリ</string>
+    <string name="mirroring">ミラーリング</string>
+    <string name="retry">再試行</string>
+    <string name="recent_devices">最近使ったデバイス</string>
+    <string name="search_choices">リストを検索</string>
+    <string name="no_search_results">一致する項目がありません</string>
+    <string name="preparing_screen">リモート画面を準備中…</string>
+    <string name="session_view_only">接続済み · 表示のみ</string>
+    <string name="session_interactive">接続済み · リモート操作</string>
+    <string name="hide_controls">操作ボタンを隠す</string>
+    <string name="show_controls">操作ボタンを表示</string>
 </resources>

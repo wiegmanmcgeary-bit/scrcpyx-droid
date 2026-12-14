@@ -1,19 +1,18 @@
 <resources>
     <string name="app_name">安卓控</string>
 
-    <string name="label_scrcpyx_mgr_ip">Scrcpyx Mgr Addr</string>
-    <string name="label_server_ip">手机的IP地址,例如: 192.168.0.73</string>
-    <string name="label_video_resolution">传输分辨率</string>
-    <string name="delay_control">延迟控制</string>
-    <string name="label_video_bitrate">带宽码率</string>
+    <string name="label_scrcpyx_mgr_ip">管理服务地址</string>
+    <string name="label_server_ip">设备 ID</string>
+    <string name="label_video_resolution">最大分辨率</string>
+
     <string name="label_x">x</string>
-    <string name="action_start">启动连接</string>
+    <string name="action_start">开始投屏</string>
     <string name="appswitch_button">=</string>
     <string name="home_button">o</string>
     <string name="back_button">\u003C</string>
-    <string name="switch0">观看模式 (不进行控制)</string>
-    <string name="switch1">底部控制按钮 (返回键)</string>
-    <string name="connect_tips">Tips: 需要开启手机的无线调试\n\t\t重置adb端口命令:adb tcpip 5555</string>
+    <string name="switch0">仅查看</string>
+    <string name="switch1">显示远程导航栏</string>
+
     <string name="please_wait">连接中 …</string>
 
     <string name="connect_faild">连接失败</string>
@@ -23,6 +22,43 @@
     <string name="disconnect_ask">检测到连接已断开，请退出后重新连接</string>
 
     <string name="need_register">需要注册</string>
+    <string name="brand">ScrcpyX</string>
+    <string name="brand_description">Android 投屏</string>
+    <string name="section_connection">投屏设备</string>
+    <string name="connection_description">通过 ScrcpyX 管理服务连接。</string>
+    <string name="manager_hint">主机名或 IP 地址及端口</string>
+    <string name="device_hint">输入设备 ID</string>
+    <string name="browse">浏览</string>
+    <string name="history">历史记录</string>
+    <string name="session_settings">会话设置</string>
+    <string name="launch_app">启动应用</string>
+    <string name="launch_app_hint">应用包名（选填）</string>
+    <string name="server_arguments">服务端参数</string>
+    <string name="server_arguments_hint">选填</string>
+    <string name="choose_device">选择设备</string>
+    <string name="choose_app">选择应用</string>
+    <string name="arguments_history">最近使用的服务端参数</string>
+    <string name="no_choices">暂无可选项目。</string>
+    <string name="loading_devices">正在查找设备…</string>
+    <string name="loading_apps">正在查找应用…</string>
+    <string name="manager_required">请输入管理服务地址。</string>
+    <string name="manager_port_invalid">请输入主机名及 1 至 65535 之间的端口。</string>
+    <string name="device_required">请选择或输入设备 ID。</string>
+    <string name="manager_lookup_failed">无法从管理服务加载列表。请检查地址并重试。</string>
+    <string name="connection_failed">连接失败。请检查管理服务地址和设备 ID。</string>
+    <string name="connection_lost">会话已结束。重新连接以继续投屏。</string>
+    <string name="connection_timed_out">连接超时。请重新连接。</string>
+    <string name="remote_back">返回</string>
+    <string name="remote_home">主屏幕</string>
+    <string name="remote_recents">最近任务</string>
+    <string name="mirroring">正在投屏</string>
+    <string name="retry">重试</string>
+    <string name="recent_devices">最近使用的设备</string>
+    <string name="search_choices">搜索列表</string>
+    <string name="no_search_results">没有匹配项</string>
+    <string name="preparing_screen">正在准备远程画面…</string>
+    <string name="session_view_only">已连接 · 仅查看</string>
+    <string name="session_interactive">已连接 · 远程控制</string>
+    <string name="hide_controls">隐藏控件</string>
+    <string name="show_controls">显示控件</string>
 </resources>
-
-

@@ -1,91 +1,150 @@
 <?xml version="1.0" encoding="utf-8"?>
-
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/container1"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/session_screen"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/background_dark"
-    android:orientation="vertical"
-    android:paddingLeft="0px"
-    android:paddingTop="0px"
-    android:paddingRight="0px"
-    android:weightSum="1">
-
-    <com.anonymous.scrcpyx.ScrcpyxView
-        android:id="@+id/decoder_surface"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_weight="1" />
+    android:background="@color/session_canvas">
 
     <LinearLayout
-        android:id="@+id/nav_button_bar"
         android:layout_width="match_parent"
-        android:layout_height="50dp"
-        android:background="@android:color/background_dark"
-        android:orientation="horizontal"
-        android:visibility="gone"
-        tools:visibility="visible">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <!--        <FrameLayout-->
-        <!--            android:id="@+id/back_button"-->
-        <!--            android:layout_width="0dp"-->
-        <!--            android:layout_height="match_parent"-->
-        <!--            android:layout_weight="1"-->
-        <!--            android:background="@drawable/btn_selector">-->
+        <LinearLayout
+            android:id="@+id/session_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/session_bar"
+            android:gravity="center_vertical"
+            android:minHeight="60dp"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingEnd="8dp">
 
-        <!--           -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
 
-        <!--        </FrameLayout>-->
-        <!--        <Button-->
-        <!--            style="?android:attr/buttonBarButtonStyle"-->
-        <!--            android:layout_width="wrap_content"-->
-        <!--            android:layout_height="wrap_content"-->
-        <!--            android:layout_gravity="center"-->
-        <!--            android:layout_weight="1"-->
-        <!--            android:text="@string/back_button"-->
-        <!--            android:background="@drawable/btn_selector"-->
-        <!--            android:textAlignment="center"-->
-        <!--            android:textColor="@android:color/white"-->
-        <!--            android:textSize="20sp" />-->
+                <TextView
+                    android:id="@+id/session_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:textColor="@android:color/white"
+                    android:textSize="16sp" />
 
-        <Button
-            android:id="@+id/back_button"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="50dp"
-            android:layout_weight="1"
-            android:background="@drawable/btn_selector"
-            android:text="@string/back_button"
-            android:textAlignment="center"
-            android:textColor="@android:color/white"
-            android:textSize="24sp" />
+                <TextView
+                    android:id="@+id/session_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite"
+                    android:text="@string/please_wait"
+                    android:textColor="@color/hero_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
 
-        <Button
-            android:id="@+id/home_button"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="50dp"
-            android:layout_weight="1"
-            android:background="@drawable/btn_selector"
-            android:text="@string/home_button"
-            android:textAlignment="center"
-            android:textColor="@android:color/white"
-            android:textSize="24sp" />
+            <ImageButton
+                android:id="@+id/hide_session_controls"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/hide_controls"
+                android:src="@drawable/ic_immersive"
+                android:tooltipText="@string/hide_controls"
+                android:visibility="gone" />
 
+            <Button
+                android:id="@+id/end_session"
+                style="@style/SessionButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@android:string/cancel" />
+        </LinearLayout>
 
-        <Button
-            android:id="@+id/appswitch_button"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="50dp"
-            android:layout_weight="1"
-            android:background="@drawable/btn_selector"
-            android:text="@string/appswitch_button"
-            android:textColor="@android:color/white"
-            android:textSize="24sp" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
+            <com.anonymous.scrcpyx.ScrcpyxView
+                android:id="@+id/decoder_surface"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
+            <LinearLayout
+                android:id="@+id/session_loading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ProgressBar
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:importantForAccessibility="no"
+                    android:indeterminateTint="@color/session_accent" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/preparing_screen"
+                    android:textColor="@color/hero_secondary"
+                    android:textSize="15sp" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/nav_button_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/session_bar"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/back_button"
+                style="@style/SessionButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/remote_back" />
+
+            <Button
+                android:id="@+id/home_button"
+                style="@style/SessionButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/remote_home" />
+
+            <Button
+                android:id="@+id/appswitch_button"
+                style="@style/SessionButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/remote_recents" />
+        </LinearLayout>
     </LinearLayout>
 
-</LinearLayout>
+    <Button
+        android:id="@+id/show_session_controls"
+        style="@style/SessionButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:background="@drawable/hero_panel"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:text="@string/show_controls"
+        android:visibility="gone" />
+</FrameLayout>

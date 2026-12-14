@@ -48,10 +48,10 @@ public class Scrcpy extends Service {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicInteger status = new AtomicInteger(0);
     private final AtomicBoolean hasUpdate = new AtomicBoolean(false);
-    private final AtomicBoolean connected = new AtomicBoolean(false);
 
 
     private final AtomicReference<ExecutorService> workersRef = new AtomicReference<>(null);
+    private final AtomicReference<ExecutorService> connectedWorkers = new AtomicReference<>();
     private final VideoDecoder videoDecoder = new VideoDecoder();
     private final AtomicInteger decoderSignal = new AtomicInteger(0);
     private Surface surface;
@@ -155,7 +155,7 @@ public class Scrcpy extends Service {
 
                 // move this into video handling
                 running.set(true);
-                connected.set(true);
+                connectedWorkers.updateAndGet(previous -> workersRef.get() == workers ? workers : previous);
                 hasUpdate.set(true);
 
                 List<Callable<String>> tasks = createTasks(chs);
@@ -178,8 +178,8 @@ public class Scrcpy extends Service {
                 workers.invokeAny(tasks);
             } catch (Exception e) {
                 Log.e("Scrcpy", "error" + e.getMessage());
-                if (serviceCallbacks != null) {
-                    serviceCallbacks.errorDisconnect();
+                if (workersRef.get() == workers && callbacks != null) {
+                    callbacks.errorDisconnect();
                 }
             } finally {
                 for (SimpleChannel ch : chs) {
@@ -192,6 +192,7 @@ public class Scrcpy extends Service {
                     }
                 }
                 workers.shutdownNow();
+                connectedWorkers.compareAndSet(workers, null);
                 workersRef.compareAndSet(workers, null);
             }
         });
@@ -227,7 +228,8 @@ public class Scrcpy extends Service {
     }
 
     public boolean isConnected() {
-        return connected.get();
+        ExecutorService activeWorkers = workersRef.get();
+        return activeWorkers != null && activeWorkers == connectedWorkers.get();
     }
 
     public void attachSurface(Surface NewSurface) {

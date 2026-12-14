@@ -1,459 +1,330 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/connection_screen"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#1D2228"
+    android:background="@color/theme_color"
+    android:fitsSystemWindows="true"
     android:orientation="vertical">
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="80dp"
-        android:layout_gravity="top"
-        android:background="#3C93F0">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="80dp"
-            android:layout_gravity="center_vertical"
-            android:layout_marginLeft="10dp"
-            android:layout_marginTop="5dp"
-            android:layout_marginRight="10dp"
-            android:layout_marginBottom="5dp"
-            android:gravity="center_vertical"
-            android:padding="20dp"
-            android:text="Scrcpy For Android"
-            android:textColor="@color/white" />
-
-    </FrameLayout>
-
 
     <ScrollView
         android:id="@+id/main_scroll_view"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_gravity="top"
-        android:layout_marginTop="80dp">
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="20dp"
-            android:layout_marginTop="10dp"
-            android:layout_marginRight="20dp"
-            android:background="#1D2228"
-
+            android:focusableInTouchMode="true"
             android:orientation="vertical"
-            tools:context=".MainActivity">
+            android:paddingStart="@dimen/form_gutter"
+            android:paddingTop="16dp"
+            android:paddingEnd="@dimen/form_gutter"
+            android:paddingBottom="16dp">
 
             <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="10dp"
-                    android:layout_marginTop="5dp"
-                    android:layout_marginRight="10dp"
-                    android:background="#323540"
-                    android:orientation="vertical"
-                    android:paddingLeft="10dp"
-                    android:paddingTop="5dp"
-                    android:paddingRight="10dp"
-                    android:paddingBottom="5dp">
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="42dp"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/brand_tile"
+                    android:importantForAccessibility="no"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_mirror" />
 
                 <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:paddingTop="5dp"
-                        android:text="@string/label_scrcpyx_mgr_ip"
-                        android:textAppearance="@android:style/TextAppearance"
-                        android:textColor="@color/white" />
-
-                <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginLeft="20dp"
-                        android:layout_marginTop="10dp"
-                        android:layout_marginRight="20dp"
-                        android:background="@drawable/edit_background"
-                        android:orientation="horizontal">
-
-                    <EditText
-                            android:id="@+id/scrcpyx_addr"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1"
-                            android:background="@null"
-                            android:gravity="center"
-                            android:importantForAutofill="no"
-                            android:inputType="text"
-                            android:minHeight="50dp"
-                            android:paddingLeft="5dp"
-                            android:paddingRight="5dp"
-                            android:textColor="@color/white"
-                            android:textColorHint="#A8AAB5"
-                            tools:ignore="LabelFor,SpeakableTextPresentCheck" />
-
-                    <FrameLayout
-                            android:id="@+id/scrcpyx_addr_history_list"
-                            android:layout_width="40dp"
-                            android:layout_height="50dp"
-                            android:layout_gravity="center_vertical"
-                            android:layout_margin="2dp"
-                            android:background="@drawable/btn_selector">
-
-                        <ImageView
-                                android:layout_width="15dp"
-                                android:layout_height="15dp"
-                                android:layout_gravity="center"
-                                android:src="@drawable/down" />
-                    </FrameLayout>
-
-                </LinearLayout>
-
-
-            </LinearLayout>
-
-            <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="10dp"
-                    android:layout_marginTop="5dp"
-                    android:layout_marginRight="10dp"
-                    android:background="#323540"
-                    android:orientation="vertical"
-                    android:paddingLeft="10dp"
-                    android:paddingTop="5dp"
-                    android:paddingRight="10dp"
-                    android:paddingBottom="5dp">
-
-                <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:paddingTop="5dp"
-                        android:text="@string/label_server_ip"
-                        android:textAppearance="@android:style/TextAppearance"
-                        android:textColor="@color/white" />
-
-                <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginLeft="20dp"
-                        android:layout_marginTop="10dp"
-                        android:layout_marginRight="20dp"
-                        android:background="@drawable/edit_background"
-                        android:orientation="horizontal">
-
-                    <EditText
-                            android:id="@+id/editText_server_host"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1"
-                            android:background="@null"
-                            android:gravity="center"
-                            android:importantForAutofill="no"
-                            android:inputType="text"
-                            android:minHeight="50dp"
-                            android:paddingLeft="5dp"
-                            android:paddingRight="5dp"
-                            android:textColor="@color/white"
-                            android:textColorHint="#A8AAB5"
-                            tools:ignore="LabelFor,SpeakableTextPresentCheck" />
-
-                    <FrameLayout
-                            android:id="@+id/history_list"
-                            android:layout_width="40dp"
-                            android:layout_height="50dp"
-                            android:layout_gravity="center_vertical"
-                            android:layout_margin="2dp"
-                            android:background="@drawable/btn_selector">
-
-                        <ImageView
-                                android:layout_width="15dp"
-                                android:layout_height="15dp"
-                                android:layout_gravity="center"
-                                android:src="@drawable/down" />
-                    </FrameLayout>
-
-                </LinearLayout>
-
-
-            </LinearLayout>
-
-            <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="10dp"
-                    android:layout_marginTop="5dp"
-                    android:layout_marginRight="10dp"
-                    android:background="#323540"
-                    android:orientation="vertical"
-                    android:paddingLeft="10dp"
-                    android:paddingTop="5dp"
-                    android:paddingRight="10dp"
-                    android:paddingBottom="5dp">
-
-                <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:paddingTop="5dp"
-                        android:text="app"
-                        android:textAppearance="@android:style/TextAppearance"
-                        android:textColor="@color/white" />
-
-                <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginLeft="20dp"
-                        android:layout_marginTop="10dp"
-                        android:layout_marginRight="20dp"
-                        android:background="@drawable/edit_background"
-                        android:orientation="horizontal">
-
-                    <EditText
-                            android:id="@+id/start_app"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1"
-                            android:background="@null"
-                            android:gravity="center"
-                            android:importantForAutofill="no"
-                            android:inputType="text"
-                            android:minHeight="50dp"
-                            android:paddingLeft="5dp"
-                            android:paddingRight="5dp"
-                            android:textColor="@color/white"
-                            android:textColorHint="#A8AAB5"
-                            tools:ignore="LabelFor,SpeakableTextPresentCheck" />
-
-                    <FrameLayout
-                            android:id="@+id/start_app_history"
-                            android:layout_width="40dp"
-                            android:layout_height="50dp"
-                            android:layout_gravity="center_vertical"
-                            android:layout_margin="2dp"
-                            android:background="@drawable/btn_selector">
-
-                        <ImageView
-                                android:layout_width="15dp"
-                                android:layout_height="15dp"
-                                android:layout_gravity="center"
-                                android:src="@drawable/down" />
-                    </FrameLayout>
-
-                </LinearLayout>
-
-
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/brand"
+                    android:textColor="@color/ink"
+                    android:textSize="21sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="10dp"
-                android:layout_marginTop="5dp"
-                android:layout_marginRight="10dp"
-                android:background="#323540"
-                android:orientation="vertical"
-                android:paddingLeft="10dp"
-                android:paddingTop="5dp"
-                android:paddingRight="10dp"
-                android:paddingBottom="5dp">
+                android:layout_marginTop="14dp"
+                android:background="@drawable/hero_panel"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/FormTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:accessibilityHeading="true"
+                        android:text="@string/section_connection" />
+
+                    <TextView
+                        style="@style/SupportingText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/connection_description"
+                        android:textColor="@color/hero_secondary" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="66dp"
+                    android:layout_height="66dp"
+                    android:layout_marginStart="12dp"
+                    android:background="@drawable/hero_icon_tile"
+                    android:importantForAccessibility="no"
+                    android:padding="13dp"
+                    android:src="@drawable/ic_mirror" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/FormCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp">
 
                 <TextView
+                    style="@style/FieldLabel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingTop="5dp"
-                    android:text="scrcpy server args"
-                    android:textAppearance="@android:style/TextAppearance"
-                    android:textColor="@color/white" />
+                    android:labelFor="@id/scrcpyx_addr"
+                    android:text="@string/label_scrcpyx_mgr_ip" />
+
+                <EditText
+                    android:id="@+id/scrcpyx_addr"
+                    style="@style/FormField"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:drawableStart="@drawable/ic_link"
+                    android:drawablePadding="9dp"
+                    android:hint="@string/manager_hint"
+                    android:imeOptions="actionNext"
+                    android:inputType="textUri"
+                    android:nextFocusForward="@id/editText_server_host" />
+
+                <TextView
+                    style="@style/FieldLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:labelFor="@id/editText_server_host"
+                    android:text="@string/label_server_ip" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginTop="10dp"
-                    android:layout_marginRight="20dp"
-                    android:background="@drawable/edit_background"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <EditText
-                        android:id="@+id/scrcpy_args"
+                        android:id="@+id/editText_server_host"
+                        style="@style/FormField"
                         android:layout_width="0dp"
-                        android:layout_height="match_parent"
+                        android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:background="@null"
-                        android:gravity="center"
-                        android:importantForAutofill="no"
-                        android:inputType="text"
-                        android:minHeight="50dp"
-                        android:paddingLeft="5dp"
-                        android:paddingRight="5dp"
-                        android:textColor="@color/white"
-                        android:textColorHint="#A8AAB5"
-                        tools:ignore="LabelFor,SpeakableTextPresentCheck" />
+                        android:hint="@string/device_hint"
+                        android:imeOptions="actionGo"
+                        android:inputType="textVisiblePassword" />
 
-                    <FrameLayout
-                        android:id="@+id/scrcpy_args_history"
-                        android:layout_width="40dp"
-                        android:layout_height="50dp"
-                        android:layout_gravity="center_vertical"
-                        android:layout_margin="2dp"
-                        android:background="@drawable/btn_selector">
-
-                        <ImageView
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/down" />
-                    </FrameLayout>
-
+                    <Button
+                        android:id="@+id/history_list"
+                        style="@style/SecondaryButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="@string/choose_device"
+                        android:text="@string/browse" />
                 </LinearLayout>
-
-
             </LinearLayout>
 
-
             <LinearLayout
+                android:id="@+id/recent_devices"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="10dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginRight="10dp"
-                android:background="#323540"
+                android:layout_marginTop="14dp"
                 android:orientation="vertical"
-                android:paddingLeft="10dp"
-                android:paddingTop="5dp"
-                android:paddingRight="10dp">
+                android:visibility="gone">
 
                 <TextView
+                    style="@style/FieldLabel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/label_video_resolution"
-                    android:textAppearance="@android:style/TextAppearance"
-                    android:textColor="@color/white"
-                    android:textSize="16sp" />
+                    android:accessibilityHeading="true"
+                    android:text="@string/recent_devices" />
 
-                <Spinner
-                    android:id="@+id/spinner_video_resolution"
+                <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginRight="20dp"
-                    android:entries="@array/options_resolution_values"
-                    android:minHeight="48dp"
-                    android:textColor="@color/white"
-                    tools:ignore="DuplicateSpeakableTextCheck" />
+                    android:scrollbars="none">
 
+                    <LinearLayout
+                        android:id="@+id/recent_device_choices"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="10dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginRight="10dp"
-                android:background="#323540"
-                android:orientation="vertical"
-                android:paddingLeft="10dp"
-                android:paddingTop="5dp"
-                android:paddingRight="10dp">
+                android:layout_marginTop="12dp"
+                android:background="@drawable/form_card"
+                android:orientation="vertical">
 
-                <TextView
+                <Button
+                    android:id="@+id/session_settings"
+                    style="@style/DisclosureButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/label_video_bitrate"
-                    android:textAppearance="@android:style/TextAppearance"
-                    android:textColor="@color/white" />
-
-                <Spinner
-                    android:id="@+id/spinner_video_bitrate"
+                    android:drawableStart="@drawable/ic_settings"
+                    android:drawableEnd="@drawable/ic_expand_more"
+                    android:text="@string/session_settings" />
+                <LinearLayout
+                    android:id="@+id/session_options"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginRight="20dp"
-                    android:entries="@array/options_bitrate_keys"
-                    android:minHeight="48dp"
-                    android:textColor="@color/white" />
+                    android:orientation="vertical"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="18dp"
+                    android:visibility="gone">
 
+                    <TextView
+                        style="@style/FieldLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:labelFor="@id/spinner_video_resolution"
+                        android:text="@string/label_video_resolution" />
+
+                    <Spinner
+                        android:id="@+id/spinner_video_resolution"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp" />
+
+                    <Switch
+                        android:id="@+id/switch0"
+                        style="@style/OptionSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/switch0" />
+
+                    <Switch
+                        android:id="@+id/switch1"
+                        style="@style/OptionSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/switch1" />
+
+                    <TextView
+                        style="@style/FieldLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:labelFor="@id/start_app"
+                        android:text="@string/launch_app" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/start_app"
+                            style="@style/FormField"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:hint="@string/launch_app_hint"
+                            android:inputType="textVisiblePassword" />
+
+                        <Button
+                            android:id="@+id/start_app_history"
+                            style="@style/SecondaryButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:contentDescription="@string/choose_app"
+                            android:text="@string/browse" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/FieldLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:labelFor="@id/scrcpy_args"
+                        android:text="@string/server_arguments" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/scrcpy_args"
+                            style="@style/FormField"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:hint="@string/server_arguments_hint"
+                            android:inputType="textVisiblePassword" />
+
+                        <Button
+                            android:id="@+id/scrcpy_args_history"
+                            style="@style/SecondaryButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:contentDescription="@string/arguments_history"
+                            android:text="@string/history" />
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="10dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginRight="10dp"
-                android:background="#323540"
-                android:orientation="vertical"
-                android:paddingLeft="10dp"
-                android:paddingTop="5dp"
-                android:paddingRight="10dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/delay_control"
-                    android:textAppearance="@android:style/TextAppearance"
-                    android:textColor="@color/white"
-                    android:textSize="16sp" />
-
-                <Spinner
-                    android:id="@+id/delay_control_spinner"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginRight="20dp"
-                    android:entries="@array/options_delay_keys"
-                    android:minHeight="48dp"
-                    android:textColor="@color/white"
-                    tools:ignore="DuplicateSpeakableTextCheck" />
-
-            </LinearLayout>
-
-            <Switch
-                android:id="@+id/switch0"
-                android:layout_width="match_parent"
-                android:layout_height="60dp"
-                android:layout_marginLeft="10dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginRight="10dp"
-                android:layout_weight="1"
-                android:background="#323540"
-                android:gravity="center_vertical"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:text="@string/switch0"
-                android:textColor="@color/white"
-                android:textSize="15sp" />
-
-            <Switch
-                android:id="@+id/switch1"
-                android:layout_width="match_parent"
-                android:layout_height="60dp"
-                android:layout_marginLeft="10dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginRight="10dp"
-                android:layout_weight="1"
-                android:background="#323540"
-                android:gravity="center_vertical"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:text="@string/switch1"
-                android:textColor="@color/white"
-                android:textSize="15sp" />
-
-
-            <Button
-                android:id="@+id/button_start"
-                android:layout_width="match_parent"
-                android:layout_height="60dp"
-                android:layout_marginLeft="10dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginRight="10dp"
-                android:layout_marginBottom="20dp"
-                android:layout_weight="1"
-                android:background="@drawable/btn_selector"
-                android:text="@string/action_start"
-                android:textColor="@color/white"
-                android:textSize="16sp" />
         </LinearLayout>
     </ScrollView>
-</FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/theme_color"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/form_gutter"
+        android:paddingTop="6dp"
+        android:paddingEnd="@dimen/form_gutter"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:id="@+id/form_status"
+            style="@style/SupportingText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:accessibilityLiveRegion="polite"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/button_start"
+            style="@style/PrimaryButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_start" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,10 +1,17 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <color name="white">#f5f5f5</color>
+<resources>
+    <color name="white">#F5F5F5</color>
     <color name="black">#000000</color>
-
-    <color name="status_bar">#3C93F0</color>
-
-
-    <color name="theme_color">#1D2228</color>
+    <color name="theme_color">#F4F6F0</color>
+    <color name="ink">#17211C</color>
+    <color name="muted_ink">#4E5E53</color>
+    <color name="primary">#2D543D</color>
+    <color name="primary_soft">#E5EEE3</color>
+    <color name="outline">#D6E0D7</color>
+    <color name="hero_dark">#172920</color>
+    <color name="hero_light">#253D30</color>
+    <color name="hero_secondary">#CCD8CE</color>
+    <color name="session_canvas">#0D1510</color>
+    <color name="session_bar">#172920</color>
+    <color name="session_accent">#DFF78F</color>
+    <color name="error_ink">#8D332A</color>
 </resources>

@@ -1,20 +1,18 @@
 <resources>
     <string name="app_name">ScrcpyForAndroid</string>
 
-    <string name="label_scrcpyx_mgr_ip">Scrcpyx Mgr Addr</string>
-    <string name="label_server_ip">device</string>
-    <string name="label_video_resolution">Resolution</string>
-    <string name="delay_control">Delay Control</string>
-    <string name="label_video_bitrate">Bitrate</string>
+    <string name="label_scrcpyx_mgr_ip">Manager address</string>
+    <string name="label_server_ip">Device ID</string>
+    <string name="label_video_resolution">Maximum resolution</string>
+
     <string name="label_x">x</string>
-    <string name="action_start">Start</string>
+    <string name="action_start">Start mirroring</string>
     <string name="appswitch_button">=</string>
     <string name="home_button">o</string>
     <string name="back_button">\u003C</string>
-    <string name="switch0">Viewing mode (no control)</string>
-    <string name="switch1">Bottom control button (back button)</string>
+    <string name="switch0">View only</string>
+    <string name="switch1">Show remote navigation</string>
 
-    <string name="connect_tips">Tips: You need to enable wireless debugging on your phone\n\t\tReset adb port command: adb tcpip 5555</string>
     <string name="please_wait">Connecting …</string>
 
     <string name="connect_faild">Connection failed</string>
@@ -35,32 +33,43 @@
         <item>640x360</item>
     </string-array>
 
-    <string-array name="options_delay_keys">
-        <item>Hight (100ms)</item>
-        <item>Medium (60ms)</item>
-        <item>Low (30ms)</item>
-    </string-array>
-
-    <integer-array name="options_delay_values">
-        <item>100</item>
-        <item>60</item>
-        <item>30</item>
-    </integer-array>
-
-    <string-array name="options_bitrate_keys">
-        <item>6 Mbps</item>
-        <item>4 Mbps</item>
-        <item>2 Mbps</item>
-        <item>1 Mbps</item>
-    </string-array>
-
-    <integer-array name="options_bitrate_values">
-        <item>6144000</item>
-        <item>4096000</item>
-        <item>2048000</item>
-        <item>1024000</item>
-    </integer-array>
-
+    <string name="brand">ScrcpyX</string>
+    <string name="brand_description">Android mirroring</string>
+    <string name="section_connection">Mirror a device</string>
+    <string name="connection_description">Connect through your ScrcpyX manager.</string>
+    <string name="manager_hint">Host or IP with port</string>
+    <string name="device_hint">Enter device ID</string>
+    <string name="browse">Browse</string>
+    <string name="history">History</string>
+    <string name="session_settings">Session settings</string>
+    <string name="launch_app">App to open</string>
+    <string name="launch_app_hint">Package name (optional)</string>
+    <string name="server_arguments">Server arguments</string>
+    <string name="server_arguments_hint">Optional</string>
+    <string name="choose_device">Choose a device</string>
+    <string name="choose_app">Choose an app</string>
+    <string name="arguments_history">Recent server arguments</string>
+    <string name="no_choices">No items to show yet.</string>
+    <string name="loading_devices">Looking up devices…</string>
+    <string name="loading_apps">Looking up apps…</string>
+    <string name="manager_required">Enter the manager address.</string>
+    <string name="manager_port_invalid">Enter a host and a port from 1 to 65535.</string>
+    <string name="device_required">Select or enter a device ID.</string>
+    <string name="manager_lookup_failed">Could not load the list from the manager. Check the address and try again.</string>
+    <string name="connection_failed">Could not connect. Check the manager address and device ID.</string>
+    <string name="connection_lost">The session ended. Connect again to resume mirroring.</string>
+    <string name="connection_timed_out">The connection timed out. Try connecting again.</string>
+    <string name="remote_back">Back</string>
+    <string name="remote_home">Home</string>
+    <string name="remote_recents">Recents</string>
+    <string name="mirroring">Mirroring</string>
+    <string name="retry">Retry</string>
+    <string name="recent_devices">Recent devices</string>
+    <string name="search_choices">Search this list</string>
+    <string name="no_search_results">No matches</string>
+    <string name="preparing_screen">Preparing the remote screen…</string>
+    <string name="session_view_only">Connected · View only</string>
+    <string name="session_interactive">Connected · Remote control</string>
+    <string name="hide_controls">Hide controls</string>
+    <string name="show_controls">Show controls</string>
 </resources>
-
-
