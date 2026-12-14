@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.os.Binder;
 import android.os.IBinder;
 import android.util.Log;
+import android.util.Size;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -30,7 +31,6 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -42,12 +42,7 @@ public class Scrcpy extends Service {
 
     private static final int WORKER_CNT = 4;
 
-    private Options options;
-    private ServiceCallbacks serviceCallbacks;
-
-    private final AtomicBoolean running = new AtomicBoolean(false);
-    private final AtomicInteger status = new AtomicInteger(0);
-    private final AtomicBoolean hasUpdate = new AtomicBoolean(false);
+    private boolean videoNeedsConfiguration = true;
 
 
     private final AtomicReference<ExecutorService> workersRef = new AtomicReference<>(null);
@@ -55,9 +50,7 @@ public class Scrcpy extends Service {
     private final VideoDecoder videoDecoder = new VideoDecoder();
     private final AtomicInteger decoderSignal = new AtomicInteger(0);
     private Surface surface;
-    // width, height
-    private final int[] videoHeader = new int[2];
-    // currently used for signal video size change
+    private volatile Size videoSize;
     private final AudioDecoder audioDecoder = new AudioDecoder();
     private final BlockingQueue<byte[]> event = new LinkedBlockingQueue<>();
 
@@ -68,8 +61,11 @@ public class Scrcpy extends Service {
 
     public ScrcpyStats getStatus() {
         ScrcpyStats stats = new ScrcpyStats();
-        stats.setW(videoHeader[0]);
-        stats.setH(videoHeader[1]);
+        Size size = videoSize;
+        if (size != null) {
+            stats.setW(size.getWidth());
+            stats.setH(size.getHeight());
+        }
         stats.setDelay(delayEstimator.getNetworkDelayMs());
         stats.setFps((int) fpsCounter.getFps());
         return stats;
@@ -97,18 +93,14 @@ public class Scrcpy extends Service {
     }
 
 
-    public void start(String serverAdr, String did, String app, List<String> args, ServiceCallbacks callbacks) {
+    public synchronized void start(String serverAdr, String did, String app, List<String> args, ServiceCallbacks callbacks) {
         String[] serverInfo = serverAdr.split(":");
         String serverHost = serverInfo[0];
         int serverPort = serverInfo.length == 2 ? Integer.parseInt(serverInfo[1]) : 443;
-        options = Options.parse(args.toArray(new String[0]));
-        serviceCallbacks = callbacks;
-
+        Options options = Options.parse(args.toArray(new String[0]));
+        stop();
         ExecutorService workers = Executors.newFixedThreadPool(WORKER_CNT);
-        ExecutorService oldWorkers = workersRef.getAndSet(workers);
-        if (oldWorkers != null) {
-            oldWorkers.shutdownNow();
-        }
+        workersRef.set(workers);
 
         Log.e("ScrcpyxView", String.format("Starting Scrcpyx Server at %s %s %s %s", serverAdr, did, app, args));
         workers.submit(() -> {
@@ -124,9 +116,9 @@ public class Scrcpy extends Service {
                 // wait server startup
                 Thread.sleep(1000);
                 String[] s = {
-                        this.options.getVideo() ? "video" : null,
-                        this.options.getAudio() ? "audio" : null,
-                        this.options.getControl() ? "control" : null
+                        options.getVideo() ? "video" : null,
+                        options.getAudio() ? "audio" : null,
+                        options.getControl() ? "control" : null
                 };
                 SimpleChannel firstCh = null;
                 for (int i = 0; i < s.length; i++) {
@@ -153,16 +145,16 @@ public class Scrcpy extends Service {
                     Log.d("Scrcpy", "connected to : " + ascii);
                 }
 
-                // move this into video handling
-                running.set(true);
-                connectedWorkers.updateAndGet(previous -> workersRef.get() == workers ? workers : previous);
-                hasUpdate.set(true);
-
-                List<Callable<String>> tasks = createTasks(chs);
-                videoDecoder.start(decoderSignal);
-                audioDecoder.start();
-                delayEstimator = new SimpleDelayEstimator();
-                fpsCounter = new MovingFpsCounter();
+                synchronized (this) {
+                    if (workersRef.get() != workers) {
+                        return;
+                    }
+                    connectedWorkers.set(workers);
+                    videoDecoder.start(decoderSignal);
+                    audioDecoder.start();
+                    delayEstimator = new SimpleDelayEstimator();
+                    fpsCounter = new MovingFpsCounter();
+                }
 
                 SimpleChannel control = chs[2];
                 if (control != null) {
@@ -175,11 +167,23 @@ public class Scrcpy extends Service {
                     }
                 }
 
-                workers.invokeAny(tasks);
+                ExecutorCompletionService<Void> channels = new ExecutorCompletionService<>(workers);
+                int channelCount = 0;
+                for (SimpleChannel channel : chs) {
+                    if (channel != null) {
+                        channels.submit(() -> {
+                            loop(channel.in, channel.out, channel.chType, workers, options, callbacks);
+                            return null;
+                        });
+                        channelCount++;
+                    }
+                }
+                if (channelCount > 0) {
+                    channels.take().get();
+                }
             } catch (Exception e) {
-                Log.e("Scrcpy", "error" + e.getMessage());
                 if (workersRef.get() == workers && callbacks != null) {
-                    callbacks.errorDisconnect();
+                    Log.e("Scrcpy", "Mirroring session failed", e);
                 }
             } finally {
                 for (SimpleChannel ch : chs) {
@@ -193,38 +197,24 @@ public class Scrcpy extends Service {
                 }
                 workers.shutdownNow();
                 connectedWorkers.compareAndSet(workers, null);
-                workersRef.compareAndSet(workers, null);
+                if (workersRef.compareAndSet(workers, null) && callbacks != null) {
+                    callbacks.errorDisconnect();
+                }
             }
         });
     }
 
-    public void stop() {
-        ExecutorService es = workersRef.getAndSet(null);
-        if (es != null) {
-            es.shutdownNow();
+    public synchronized void stop() {
+        ExecutorService workers = workersRef.getAndSet(null);
+        connectedWorkers.set(null);
+        if (workers != null) {
+            workers.shutdownNow();
         }
+        videoSize = null;
+        event.clear();
+        videoNeedsConfiguration = true;
         videoDecoder.stop();
         audioDecoder.stop();
-        running.set(false);
-    }
-
-    private List<Callable<String>> createTasks(SimpleChannel[] chs) {
-        List<Callable<String>> tasks = new ArrayList<>();
-        for (SimpleChannel ch : chs) {
-            if (ch == null || ch.socket == null) {
-                continue;
-            }
-            tasks.add(() -> {
-                try {
-                    Log.d("Scrcpy", ch.chName + " started");
-                    loop(ch.in, ch.out, ch.chType);
-                } finally {
-                    Log.d("Scrcpy", ch.chName + " stopped");
-                }
-                return "";
-            });
-        }
-        return tasks;
     }
 
     public boolean isConnected() {
@@ -232,17 +222,45 @@ public class Scrcpy extends Service {
         return activeWorkers != null && activeWorkers == connectedWorkers.get();
     }
 
-    public void attachSurface(Surface NewSurface) {
-        // decoder should manage this before it start
-        this.surface = NewSurface;
+    public synchronized void attachSurface(Surface newSurface) {
+        surface = newSurface;
         videoDecoder.start(decoderSignal);
-        hasUpdate.set(true);
+        videoNeedsConfiguration = true;
     }
 
-    public void detachSurface() {
-        // decoder should manage this before it start
-        this.surface = null;
+    public synchronized void detachSurface() {
+        surface = null;
         videoDecoder.stop();
+        videoNeedsConfiguration = true;
+    }
+
+    private synchronized boolean configureVideo(ExecutorService workers, VideoPacket.StreamSettings settings,
+                                                Size initialSize, ServiceCallbacks callbacks) {
+        if (workersRef.get() != workers || surface == null || !surface.isValid()) {
+            return false;
+        }
+        if (videoNeedsConfiguration) {
+            Size size = videoSize != null ? videoSize : initialSize;
+            videoDecoder.configure(surface, size.getWidth(), size.getHeight(), settings.sps, settings.pps,
+                    outputSize -> reportVideoSize(workers, outputSize, callbacks));
+            videoNeedsConfiguration = false;
+        }
+        return true;
+    }
+
+    private void reportVideoSize(ExecutorService workers, Size size, ServiceCallbacks callbacks) {
+        Size previous;
+        synchronized (this) {
+            if (workersRef.get() != workers || size.getWidth() <= 0 || size.getHeight() <= 0) {
+                return;
+            }
+            previous = videoSize;
+            videoSize = size;
+        }
+        boolean landscape = size.getWidth() > size.getHeight();
+        if (callbacks != null && (previous == null || landscape != (previous.getWidth() > previous.getHeight()))) {
+            callbacks.loadNewRotation();
+        }
     }
 
     public void sendTouchEvent(MotionEvent touch_event, int idx, int w, int h) {
@@ -250,8 +268,12 @@ public class Scrcpy extends Service {
         if (touch_event.getPointerCount() != 1) {
             return;
         }
-        int ww = videoHeader[0];
-        int hh = videoHeader[1];
+        Size size = videoSize;
+        if (!isConnected() || size == null || w <= 0 || h <= 0) {
+            return;
+        }
+        int ww = size.getWidth();
+        int hh = size.getHeight();
         float xMod = ((float) ww) / w;
         float yMod = ((float) hh) / h;
         ControlMessage msg = ControlMessage.createInjectTouchEvent(
@@ -269,7 +291,7 @@ public class Scrcpy extends Service {
     }
 
     public void sendKeyEvent(int keycode) {
-        if (running.get()) {
+        if (isConnected()) {
             event.offer(ControlCodec.encode(ControlMessage.createInjectKeycode(
                     KeyEvent.ACTION_DOWN, keycode, 0, 0
             )));
@@ -291,30 +313,17 @@ public class Scrcpy extends Service {
         )));
     }
 
-    private void loop(DataInputStream dataInputStream, DataOutputStream dataOutputStream, int chType) throws InterruptedException, IOException {
-        boolean needRotate = false;
+    private void loop(DataInputStream dataInputStream, DataOutputStream dataOutputStream, int chType,
+                      ExecutorService workers, Options options, ServiceCallbacks callbacks)
+            throws InterruptedException, IOException {
+        Size initialSize = null;
         if (chType == 0) {
-            byte[] buf = new byte[8];
-            dataInputStream.readFully(buf, 0, 4);
-            String codec = new String(buf, 0, 4, StandardCharsets.US_ASCII);
-            dataInputStream.readFully(buf, 0, 8);
-            final int[] remote_dev_resolution = new int[2];
-            for (int i = 0; i < remote_dev_resolution.length; i++) {
-                remote_dev_resolution[i] = (((int) (buf[i * 4]) << 24) & 0xFF000000) |
-                        (((int) (buf[i * 4 + 1]) << 16) & 0xFF0000) |
-                        (((int) (buf[i * 4 + 2]) << 8) & 0xFF00) |
-                        ((int) (buf[i * 4 + 3]) & 0xFF);
-            }
-            videoHeader[0] = remote_dev_resolution[0];
-            videoHeader[1] = remote_dev_resolution[1];
-            Log.e("Scrcpy", String.format("video meta : %s %d-%d", codec, videoHeader[0], videoHeader[1]));
-            // todotodo: remove this
-            if (remote_dev_resolution[0] > remote_dev_resolution[1]) {
-                needRotate = true;
-                int i = remote_dev_resolution[0];
-                remote_dev_resolution[0] = remote_dev_resolution[1];
-                remote_dev_resolution[1] = i;
-            }
+            byte[] buf = new byte[4];
+            dataInputStream.readFully(buf);
+            String codec = new String(buf, StandardCharsets.US_ASCII);
+            initialSize = new Size(dataInputStream.readInt(), dataInputStream.readInt());
+            Log.d("Scrcpy", "Video header: " + codec + " " + initialSize);
+            reportVideoSize(workers, initialSize, callbacks);
         } else if (chType == 1) {
             byte[] buf = new byte[4];
             dataInputStream.readFully(buf);
@@ -323,7 +332,7 @@ public class Scrcpy extends Service {
         }
 
         VideoPacket.StreamSettings streamSettings = null;
-        while (running.get()) {
+        while (workersRef.get() == workers && !Thread.currentThread().isInterrupted()) {
             if (chType == 2) {
                 byte[] sendevent = event.poll(3, TimeUnit.SECONDS);
                 if (sendevent != null) {
@@ -345,42 +354,20 @@ public class Scrcpy extends Service {
                 fpsCounter.onFrame(videoPacket.presentationTimeStamp);
                 videoPacket.presentationTimeStamp = 0;
                 if (videoPacket.flag == VideoPacket.Flag.CONFIG) {
-                    if (streamSettings != null) {
-                        // force rotate screen if already configured
-                        needRotate = true;
-                        hasUpdate.set(true);
-                        int tmp = videoHeader[0];
-                        videoHeader[0] = videoHeader[1];
-                        videoHeader[1] = tmp;
-                        Log.e("Scrcpy", "Video Size Changed: " + Arrays.toString(videoHeader));
+                    VideoPacket.StreamSettings newSettings = VideoPacket.getStreamSettings(packet);
+                    if (streamSettings == null || !streamSettings.sps.equals(newSettings.sps)
+                            || !streamSettings.pps.equals(newSettings.pps)) {
+                        streamSettings = newSettings;
+                        synchronized (this) {
+                            if (workersRef.get() == workers) {
+                                videoNeedsConfiguration = true;
+                            }
+                        }
                     }
-                    streamSettings = VideoPacket.getStreamSettings(packet);
-                } else if (videoPacket.flag == VideoPacket.Flag.END) {
-                    // need close stream
-                    Log.e("Scrcpy", "END ... ");
-                } else {
-                    videoDecoder.decodeSample(packet, 0, packet.length,
-                            videoPacket.presentationTimeStamp, videoPacket.flag.getFlag()
-                    );
-                }
-
-                // handling rotation and update request
-                if (needRotate && serviceCallbacks != null) {
-                    needRotate = false;
-
-                    // not sure whether this is safe, loadNewRotation always reset this?
-                    hasUpdate.set(false);
-                    serviceCallbacks.loadNewRotation();
-                    while (!hasUpdate.get()) {
-                        Thread.sleep(100);
-                    }
-                }
-                if (hasUpdate.get() && streamSettings != null) {
-                    hasUpdate.compareAndSet(true, false);
-                    while (surface == null || !surface.isValid()) {
-                        Thread.sleep(100);
-                    }
-                    videoDecoder.configure(surface, videoHeader[0], videoHeader[1], streamSettings.sps, streamSettings.pps);
+                } else if (videoPacket.flag != VideoPacket.Flag.END && streamSettings != null
+                        && configureVideo(workers, streamSettings, initialSize, callbacks)) {
+                    videoDecoder.decodeSample(packet, 0, packet.length, videoPacket.presentationTimeStamp,
+                            videoPacket.flag.getFlag());
                 }
             } else if (chType == 1) {
                 AudioPacket audioPacket = AudioPacket.parsePts(pts);

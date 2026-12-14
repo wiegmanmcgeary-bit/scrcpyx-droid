@@ -4,7 +4,6 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.pm.ActivityInfo;
-import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
@@ -31,6 +30,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import com.anonymous.scrcpyx.Scrcpy;
+import com.anonymous.scrcpyx.ScrcpyStats;
 import com.anonymous.scrcpyx.ScrcpyxView;
 import com.anonymous.scrcpyx.mgr.MgrClient;
 
@@ -549,10 +549,13 @@ public class MainActivity extends Activity {
                 public void loadNewRotation() {
                     runOnUiThread(() -> {
                         if (sessionView == view) {
-                            boolean landscape = getResources().getConfiguration().orientation
-                                    == Configuration.ORIENTATION_LANDSCAPE;
-                            setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                                    : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                            ScrcpyStats stats = ScrcpyxView.scrcpy.getStatus();
+                            int orientation = stats.getW() > stats.getH()
+                                    ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
+                            if (getRequestedOrientation() != orientation) {
+                                setRequestedOrientation(orientation);
+                            }
                         }
                     });
                 }

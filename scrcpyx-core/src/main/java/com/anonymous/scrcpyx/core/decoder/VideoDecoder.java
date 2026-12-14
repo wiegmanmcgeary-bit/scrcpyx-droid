@@ -2,161 +2,158 @@ package com.anonymous.scrcpyx.core.decoder;
 
 import android.media.MediaCodec;
 import android.media.MediaFormat;
-import android.os.Build;
-import android.util.Log;
+import android.util.Size;
 import android.view.Surface;
-
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 public class VideoDecoder {
-    private MediaCodec mCodec;
-    private Worker mWorker;
-    private AtomicBoolean mIsConfigured = new AtomicBoolean(false);
+    private static final String MIME_TYPE = "video/avc";
+    private static final long BUFFER_WAIT_MS = 4;
 
-    public void decodeSample(byte[] data, int offset, int size, long presentationTimeUs, int flags) {
-        if (mWorker != null) {
+    private MediaCodec codec;
+    private Thread outputThread;
+    private Size outputSize;
+    private Consumer<Size> onOutputSize;
+    private RuntimeException outputFailure;
+
+    public synchronized void decodeSample(byte[] data, int offset, int size, long presentationTimeUs, int flags) {
+        if (outputFailure != null) {
+            throw outputFailure;
+        }
+        MediaCodec current = codec;
+        while (current != null && current == codec && !Thread.currentThread().isInterrupted()) {
+            int index = current.dequeueInputBuffer(0);
+            if (index >= 0) {
+                ByteBuffer buffer = current.getInputBuffer(index);
+                if (buffer != null) {
+                    buffer.put(data, offset, size);
+                    current.queueInputBuffer(index, 0, size, presentationTimeUs, flags);
+                }
+                return;
+            }
             try {
-                mWorker.decodeSample(data, offset, size, presentationTimeUs, flags);
-            } catch (Exception e) {
-                Log.e("Scrcpy", e.toString());
-                mWorker = null;
+                // Release the lock so the output thread can drain the codec.
+                wait(BUFFER_WAIT_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
             }
         }
     }
 
     public void configure(Surface surface, int width, int height, ByteBuffer csd0, ByteBuffer csd1) {
-        if (mWorker != null) {
-            try {
-                mWorker.configure(surface, width, height, csd0, csd1);
-            } catch (Exception e) {
-                Log.e("Scrcpy", e.toString());
-                mWorker = null;
-            }
+        configure(surface, width, height, csd0, csd1, null);
+    }
+
+    public synchronized void configure(Surface surface, int width, int height, ByteBuffer csd0,
+                                       ByteBuffer csd1, Consumer<Size> sizeListener) {
+        releaseCodec();
+        MediaFormat format = MediaFormat.createVideoFormat(MIME_TYPE, width, height);
+        format.setByteBuffer("csd-0", csd0.duplicate());
+        format.setByteBuffer("csd-1", csd1.duplicate());
+
+        MediaCodec replacement;
+        try {
+            replacement = MediaCodec.createDecoderByType(MIME_TYPE);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not create the video decoder", e);
+        }
+        try {
+            replacement.configure(format, surface, null, 0);
+            replacement.start();
+        } catch (RuntimeException e) {
+            replacement.release();
+            throw e;
+        }
+        codec = replacement;
+        onOutputSize = sizeListener;
+        notifyAll();
+    }
+
+    public synchronized void getVideoSize(int[] size) {
+        if (outputSize != null) {
+            size[0] = outputSize.getWidth();
+            size[1] = outputSize.getHeight();
         }
     }
 
-    public void getVideoSize(int[] size) {
-        if (mWorker != null) {
-            mWorker.getVideoSize(size);
+    public synchronized void start(AtomicInteger signal) {
+        if (outputThread == null) {
+            outputThread = new Thread(() -> drainOutput(signal), "Scrcpy video output");
+            outputThread.start();
         }
     }
 
-
-    public void start(AtomicInteger signal) {
-        if (mWorker == null) {
-            mWorker = new Worker(signal);
-            mWorker.setRunning(true);
-            mWorker.start();
+    public synchronized void stop() {
+        if (outputThread != null) {
+            outputThread.interrupt();
+            outputThread = null;
         }
+        releaseCodec();
+        notifyAll();
     }
 
-    public void stop() {
-        if (mWorker != null) {
-            mWorker.setRunning(false);
-            mWorker = null;
-            mIsConfigured.set(false);
-            if (mCodec != null) {
-                mCodec.stop();
-            }
+    private void releaseCodec() {
+        if (codec != null) {
+            codec.release();
+            codec = null;
         }
+        outputSize = null;
+        onOutputSize = null;
+        outputFailure = null;
     }
 
-    private class Worker extends Thread {
-
-        private AtomicBoolean mIsRunning = new AtomicBoolean(false);
-        private AtomicInteger outputChangedSignal;
-
-        Worker(AtomicInteger outputChangedSignal) {
-            this.outputChangedSignal = outputChangedSignal;
-        }
-
-        private void setRunning(boolean isRunning) {
-            mIsRunning.set(isRunning);
-        }
-
-        private void configure(Surface surface, int width, int height, ByteBuffer csd0, ByteBuffer csd1) {
-            if (mIsConfigured.get()) {
-                mIsConfigured.set(false);
-                if (mCodec != null) {
-                    mCodec.stop();
-                }
-
-            }
-            MediaFormat format = MediaFormat.createVideoFormat("video/avc", width, height);
-            format.setByteBuffer("csd-0", csd0);
-            format.setByteBuffer("csd-1", csd1);
-            try {
-                mCodec = MediaCodec.createDecoderByType("video/avc");
-            } catch (IOException e) {
-                throw new RuntimeException("Failed to create codec", e);
-            }
-            mCodec.configure(format, surface, null, 0);
-            mCodec.start();
-            mIsConfigured.set(true);
-        }
-
-        public void getVideoSize(int[] s) {
-            if (mIsConfigured.get() && mIsRunning.get()) {
-                MediaFormat outputFormat = mCodec.getOutputFormat();
-                s[0] = outputFormat.getInteger(MediaFormat.KEY_WIDTH);
-                s[1] = outputFormat.getInteger(MediaFormat.KEY_HEIGHT);
-            }
-        }
-
-
-        @SuppressWarnings("deprecation")
-        public void decodeSample(byte[] data, int offset, int size, long presentationTimeUs, int flags) {
-            if (mIsConfigured.get() && mIsRunning.get()) {
-                int index = mCodec.dequeueInputBuffer(-1);
-                if (index >= 0) {
-                    ByteBuffer buffer;
-
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-                        buffer = mCodec.getInputBuffers()[index];
-                        buffer.clear();
-                    } else {
-                        buffer = mCodec.getInputBuffer(index);
+    private void drainOutput(AtomicInteger signal) {
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        try {
+            while (true) {
+                Consumer<Size> listener = null;
+                Size size = null;
+                synchronized (this) {
+                    if (Thread.currentThread() != outputThread) {
+                        return;
                     }
-                    if (buffer != null) {
-                        buffer.put(data, offset, size);
-                        mCodec.queueInputBuffer(index, 0, size, presentationTimeUs, flags);
-                    }
-                }
-            }
-        }
-
-        @Override
-        public void run() {
-            try {
-                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                while (mIsRunning.get()) {
-                    if (mIsConfigured.get()) {
-                        int index = mCodec.dequeueOutputBuffer(info, 0);
+                    try {
+                        int index = codec == null ? MediaCodec.INFO_TRY_AGAIN_LATER : codec.dequeueOutputBuffer(info, 0);
                         if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                            outputChangedSignal.incrementAndGet();
+                            size = readSize(codec.getOutputFormat());
+                            outputSize = size;
+                            signal.incrementAndGet();
+                            listener = onOutputSize;
+                        } else if (index >= 0) {
+                            codec.releaseOutputBuffer(index, true);
+                            notifyAll();
+                        } else {
+                            wait(BUFFER_WAIT_MS);
                         }
-                        if (index >= 0) {
-                            // setting true is telling system to render frame onto Surface
-                            mCodec.releaseOutputBuffer(index, true);
-                            if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) == MediaCodec.BUFFER_FLAG_END_OF_STREAM) {
-                                break;
-                            }
-                        }
-                    } else {
-                        // just waiting to be configured, then decode and render
-                        try {
-                            Thread.sleep(5);
-                        } catch (InterruptedException ignore) {
-                        }
+                    } catch (IllegalStateException e) {
+                        outputFailure = e;
+                        outputThread = null;
+                        return;
                     }
                 }
-            } catch (IllegalStateException e) {
+                if (listener != null) {
+                    listener.accept(size);
+                }
             }
-
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
+    }
+
+    private static Size readSize(MediaFormat format) {
+        if (format.containsKey(MediaFormat.KEY_CROP_RIGHT) && format.containsKey(MediaFormat.KEY_CROP_BOTTOM)
+                && format.containsKey(MediaFormat.KEY_CROP_LEFT) && format.containsKey(MediaFormat.KEY_CROP_TOP)) {
+            int width = format.getInteger(MediaFormat.KEY_CROP_RIGHT)
+                    - format.getInteger(MediaFormat.KEY_CROP_LEFT) + 1;
+            int height = format.getInteger(MediaFormat.KEY_CROP_BOTTOM)
+                    - format.getInteger(MediaFormat.KEY_CROP_TOP) + 1;
+            return new Size(width, height);
+        }
+        return new Size(format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT));
     }
 }
