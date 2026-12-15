@@ -11,14 +11,14 @@ android {
     defaultConfig {
         minSdkVersion 24
         targetSdkVersion 35
-        versionCode 9
-        versionName "1.1.0"
+        versionCode 10
+        versionName "1.2.0"
         testInstrumentationRunner "android.support.test.runner.AndroidJUnitRunner"
 //        setProperty("archivesBaseName", "scrcpy")
     }
     signingConfigs {
         release {
-            storeFile file("scrcpy.jks")
+            storeFile file(System.getenv("SIGNING_STORE_FILE") ?: "scrcpy.jks")
 
             def properties = new Properties()
             if (file("../local.properties").exists()) {
@@ -37,6 +37,12 @@ android {
         release {
             minifyEnabled false
             signingConfig signingConfigs.release
+        }
+        preview {
+            initWith debug
+            applicationIdSuffix ".preview"
+            versionNameSuffix providers.gradleProperty("previewVersionSuffix").getOrElse("-preview")
+            matchingFallbacks = ["debug"]
         }
     }
 

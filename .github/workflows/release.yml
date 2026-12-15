@@ -1,0 +1,181 @@
+name: Android Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      base_version: ${{ steps.tag.outputs.base_version }}
+      variant: ${{ steps.tag.outputs.variant }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag || ! "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[1-9][0-9]*)?$ ]]; then
+            echo "::error::Expected a tag such as v1.2.0 or v1.2.0-rc.1"
+            exit 1
+          fi
+          base_version="${BASH_REMATCH[1]}"
+          suffix="${BASH_REMATCH[2]}"
+          variant=release
+          if [[ -n "$suffix" ]]; then variant=preview; fi
+          {
+            echo "version=$base_version$suffix"
+            echo "base_version=$base_version"
+            echo "variant=$variant"
+            echo "suffix=$suffix"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platforms;android-36 build-tools;35.0.0
+
+      - name: Build preview APK
+        if: steps.tag.outputs.variant == 'preview'
+        env:
+          PREVIEW_SUFFIX: ${{ steps.tag.outputs.suffix }}
+        run: ./gradlew --no-daemon :app:assembleScrcpyPreview "-PpreviewVersionSuffix=$PREVIEW_SUFFIX"
+
+      - name: Build signed stable APK
+        if: steps.tag.outputs.variant == 'release'
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [[ -z "$SIGNING_KEY" || -z "$SIGNING_STORE_PASSWORD" ||
+                -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_KEY_PASSWORD" ]]; then
+            echo "::error::Stable releases require SIGNING_KEY, KEY_STORE_PASSWORD, ALIAS and KEY_PASSWORD"
+            exit 1
+          fi
+          umask 077
+          export SIGNING_STORE_FILE="$RUNNER_TEMP/scrcpy-release.jks"
+          trap 'rm -f "$SIGNING_STORE_FILE"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$SIGNING_STORE_FILE"
+          unset SIGNING_KEY
+          ./gradlew --no-daemon :app:assembleScrcpyRelease
+
+      - name: Verify and package APK
+        shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          VARIANT: ${{ steps.tag.outputs.variant }}
+        run: |
+          output_dir="app/build/outputs/apk/scrcpy/$VARIANT"
+          metadata="$output_dir/output-metadata.json"
+          built_version=$(jq -er '.elements | select(length == 1) | .[0].versionName' "$metadata")
+          if [[ "$built_version" != "$VERSION" ]]; then
+            echo "::error::Expected version $VERSION in the APK, found $built_version"
+            exit 1
+          fi
+          application_id=$(jq -er '.applicationId' "$metadata")
+          expected_id=org.client.scrcpy
+          if [[ "$VARIANT" == preview ]]; then expected_id+=.preview; fi
+          if [[ "$application_id" != "$expected_id" ]]; then
+            echo "::error::Expected application ID $expected_id, found $application_id"
+            exit 1
+          fi
+          apk=$(jq -er '.elements[0].outputFile' "$metadata")
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$output_dir/$apk"
+          mkdir -p dist
+          name="ScrcpyX-$VERSION-android.apk"
+          cp "$output_dir/$apk" "dist/$name"
+          (cd dist && sha256sum "$name" > SHA256SUMS)
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: android-release-files
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: android-release-files
+          path: dist
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BASE_VERSION: ${{ needs.build.outputs.base_version }}
+          VARIANT: ${{ needs.build.outputs.variant }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          apk="ScrcpyX-$VERSION-android.apk"
+          (cd dist && sha256sum --check SHA256SUMS)
+          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha')
+          if [[ "$tag_commit" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::The tag no longer points to the commit that was built"
+            exit 1
+          fi
+
+          download="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
+          notes="$RUNNER_TEMP/scrcpyx-release-notes.md"
+          {
+            echo '## Download'
+            echo
+            echo '| Platform | Package | Checksum |'
+            echo '| --- | --- | --- |'
+            echo "| Android 7.0 or later | [APK]($download/$apk) | [SHA-256]($download/SHA256SUMS) |"
+            echo
+            if [[ "$VARIANT" == preview ]]; then
+              echo 'Install this build as **ScrcpyX Preview** alongside the regular app. Preview APKs use the Android debug signing key and may require a clean install of the preview app when updating.'
+              echo
+            fi
+          } > "$notes"
+          highlights="docs/releases/$BASE_VERSION.md"
+          flags=()
+          if [[ -f "$highlights" ]]; then
+            cat "$highlights" >> "$notes"
+          else
+            flags+=(--generate-notes)
+          fi
+          if [[ "$VARIANT" == preview ]]; then flags+=(--prerelease); fi
+
+          if existing=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,url); then
+            if [[ $(jq -r '.isDraft' <<< "$existing") == false ]]; then
+              jq -r '.url' <<< "$existing"
+              exit 0
+            fi
+            echo "::error::A draft already exists for $tag. Review its assets before publishing or rerunning."
+            exit 1
+          fi
+          gh release create "$tag" "dist/$apk" dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "ScrcpyX $VERSION" --notes-file "$notes" "${flags[@]}"
