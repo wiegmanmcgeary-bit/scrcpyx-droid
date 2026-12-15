@@ -8,10 +8,11 @@ Download the Android APK and its checksum from [GitHub Releases](https://github.
 
 ## Connect
 
-1. Enter the manager address and port.
-2. Tap **Browse** to search for devices, choose a recent device on the connection screen, or type a device ID.
-3. Open **Session settings** to set the maximum resolution, choose view-only mode, show remote navigation buttons, select an app to open, or provide server arguments.
-4. Tap **Start mirroring**. Hide the viewer controls to give the mirrored screen more space, or use **Disconnect** to return to the connection screen.
+1. Open **Settings** and enter the manager address and port.
+2. Tap **Start control** on a device card. Use **Enter device ID** to connect by identifier, or **Options** to choose View only, launch an app, or change stream settings.
+3. When video arrives, the viewer opens full screen. Tap **Controls** for remote navigation, viewer orientation, and **Disconnect**. Android Back opens or closes the controls while full screen is active.
+
+Phones follow the remote screen’s orientation by default. Tablets keep their local orientation, and the viewer fits the full remote image to the available space.
 
 The manager handles remote server startup. Run the manager and make the target device available to it before connecting from the app.
 

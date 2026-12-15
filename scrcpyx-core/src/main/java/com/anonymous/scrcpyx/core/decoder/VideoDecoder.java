@@ -2,11 +2,14 @@ package com.anonymous.scrcpyx.core.decoder;
 
 import android.media.MediaCodec;
 import android.media.MediaFormat;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Size;
 import android.view.Surface;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -46,11 +49,11 @@ public class VideoDecoder {
     }
 
     public void configure(Surface surface, int width, int height, ByteBuffer csd0, ByteBuffer csd1) {
-        configure(surface, width, height, csd0, csd1, null);
+        configure(surface, width, height, csd0, csd1, null, null);
     }
 
     public synchronized void configure(Surface surface, int width, int height, ByteBuffer csd0,
-                                       ByteBuffer csd1, Consumer<Size> sizeListener) {
+                                       ByteBuffer csd1, Consumer<Size> sizeListener, Runnable firstFrameRendered) {
         releaseCodec();
         MediaFormat format = MediaFormat.createVideoFormat(MIME_TYPE, width, height);
         format.setByteBuffer("csd-0", csd0.duplicate());
@@ -64,6 +67,17 @@ public class VideoDecoder {
         }
         try {
             replacement.configure(format, surface, null, 0);
+            if (firstFrameRendered != null) {
+                AtomicBoolean reported = new AtomicBoolean();
+                replacement.setOnFrameRenderedListener((renderingCodec, pts, timestamp) -> {
+                    synchronized (VideoDecoder.this) {
+                        if (renderingCodec != codec || !reported.compareAndSet(false, true)) {
+                            return;
+                        }
+                    }
+                    firstFrameRendered.run();
+                }, new Handler(Looper.getMainLooper()));
+            }
             replacement.start();
         } catch (RuntimeException e) {
             replacement.release();

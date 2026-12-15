@@ -1,92 +1,104 @@
 package com.anonymous.scrcpyx;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.util.AttributeSet;
-import android.util.Log;
 import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
 import java.util.List;
 
-/**
- * @author VV
- * @date 12/14/2025
- */
 public class ScrcpyxView extends SurfaceView implements SurfaceHolder.Callback {
-
     public static final Scrcpy scrcpy = new Scrcpy();
 
+    private final Scrcpy session;
+    private boolean acceptsInput = true;
+
     public ScrcpyxView(Context context) {
-        super(context);
-        initScrcpy();
+        this(context, null, scrcpy);
     }
 
     public ScrcpyxView(Context context, AttributeSet attrs) {
-        super(context, attrs);
-        initScrcpy();
+        this(context, attrs, scrcpy);
     }
 
-    private void initScrcpy() {
-        Log.d("ScrcpyxView", "initScrcpy");
+    public ScrcpyxView(Context context, AttributeSet attrs, Scrcpy session) {
+        super(context, attrs);
+        this.session = session;
         setFocusable(true);
         setFocusableInTouchMode(true);
-        requestFocus();
-
         getHolder().addCallback(this);
-        setOnTouchListener((view, event) -> {
-            view.performClick();
-            scrcpy.sendTouchEvent(event, event.getActionIndex(), getWidth(), getHeight());
-            return true;
-        });
-        setOnKeyListener((v, keyCode, event) -> {
-            scrcpy.sendKeyEvent(event);
-            return false;
-        });
+        if (session == scrcpy) {
+            requestFocus();
+        }
+    }
+
+    public void setRemoteInputEnabled(boolean enabled) {
+        acceptsInput = enabled;
+        setFocusableInTouchMode(enabled);
+        setFocusable(enabled);
+        if (!enabled) {
+            clearFocus();
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    @Override
+    public boolean onTouchEvent(android.view.MotionEvent event) {
+        if (!acceptsInput) {
+            return super.onTouchEvent(event);
+        }
+        requestFocus();
+        session.sendTouchEvent(event, event.getActionIndex(), getWidth(), getHeight());
+        return true;
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        scrcpy.sendKeyEvent(event);
-        return super.onKeyUp(keyCode, event);
+        if (acceptsInput && isRemoteKey(keyCode)) {
+            session.sendKeyEvent(event);
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
-        scrcpy.sendKeyEvent(event);
+        if (acceptsInput && isRemoteKey(keyCode)) {
+            session.sendKeyEvent(event);
+            return true;
+        }
         return super.onKeyUp(keyCode, event);
+    }
+
+    private boolean isRemoteKey(int keyCode) {
+        return keyCode != KeyEvent.KEYCODE_BACK && keyCode != KeyEvent.KEYCODE_TAB
+                && keyCode != KeyEvent.KEYCODE_ESCAPE;
     }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        Log.d("ScrcpyxView", "surfaceCreated");
-        scrcpy.attachSurface(getHolder().getSurface());
+        session.attachSurface(holder.getSurface());
     }
 
     @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        Log.d("ScrcpyxView", "surfaceChanged" + width + "x" + height);
-    }
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {}
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        Log.d("ScrcpyxView", "surfaceDestroyed");
-        scrcpy.detachSurface();
+        session.detachSurface();
     }
 
-    public void start(String scrcpyxAddr, String did, String app, List<String> args, Scrcpy.ServiceCallbacks callbacks) {
-        Log.d("ScrcpyxView", "start");
-        // fix it: stop is not waited
-        scrcpy.start(scrcpyxAddr, did, app, args, callbacks);
+    public void start(String manager, String device, String app, List<String> args, Scrcpy.ServiceCallbacks callbacks) {
+        session.start(manager, device, app, args, callbacks);
     }
 
     public void stop() {
-        Log.d("ScrcpyxView", "stop");
-        scrcpy.stop();
+        session.stop();
     }
 
     public boolean isConnected() {
-        return scrcpy.isConnected();
+        return session.isConnected();
     }
-
 }
